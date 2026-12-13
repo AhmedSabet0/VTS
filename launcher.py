@@ -55,7 +55,14 @@ def main():
     p.add_argument("--user", default="", help="Username for --set-password (default: ADMIN_USER)")
     p.add_argument("--set-password", metavar="PASSWORD", help="Set password for --user (or ADMIN_USER) and exit")
     p.add_argument("--set-all-passwords", metavar="PASSWORD", help="Set password for all users in the database and exit")
+    p.add_argument("--hash-password", metavar="PASSWORD", help="Print Remote Auth JSON with hashed password and exit")
     args = p.parse_args()
+
+    if args.hash_password is not None:
+        import json
+        from app import crypto
+        print(json.dumps({"enabled": True, "session_version": 1, "password_hash": crypto.hash_password(args.hash_password)}, indent=2))
+        return
 
     if args.set_password is not None or args.set_all_passwords is not None:
         from app import config, passwords

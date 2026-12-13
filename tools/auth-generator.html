@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VTS Remote Auth JSON Generator</title>
+<style>
+  :root { color-scheme: dark; font-family: "Segoe UI", system-ui, sans-serif; }
+  body { margin: 0; padding: 24px; background: #0f1419; color: #dde5ee; display: grid; place-items: center; min-height: 100vh; box-sizing: border-box; }
+  .card { width: min(520px, 100%); background: #161d25; border: 1px solid #2a3541; border-radius: 10px; padding: 22px; display: grid; gap: 14px; }
+  h1 { margin: 0; font-size: 19px; }
+  p { margin: 0; color: #8796a8; font-size: 13px; line-height: 1.5; }
+  label { display: grid; gap: 6px; font-size: 13px; color: #8796a8; }
+  input, select, textarea { background: #0f1419; color: #dde5ee; border: 1px solid #2a3541; border-radius: 6px; padding: 9px 11px; font: inherit; }
+  textarea { font-family: Consolas, monospace; font-size: 12.5px; min-height: 125px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 9px 14px; font: inherit; cursor: pointer; font-weight: 600; }
+  button.sec { background: #1c2530; border: 1px solid #2a3541; }
+  .msg { font-size: 13px; color: #22c55e; min-height: 18px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>VTS Remote Auth JSON Generator</h1>
+  <p>Generate a hashed JSON config for your private GitHub Secret Gist. Nobody reading the Gist can recover the password, and bumping <b>Session version</b> immediately logs out all active users.</p>
+  <label>Shared Password (8+ characters)
+    <input id="pw" type="password" placeholder="Enter new shared password">
+  </label>
+  <div class="row">
+    <label>Session version (bump to kick active users)
+      <input id="sv" type="number" min="1" value="1">
+    </label>
+    <label>System access
+      <select id="en">
+        <option value="true" selected>Enabled (allow login)</option>
+        <option value="false">Disabled (lock everyone out)</option>
+      </select>
+    </label>
+  </div>
+  <label>Disabled message (optional)
+    <input id="msg" value="Access disabled by GET Technical team">
+  </label>
+  <div class="btns">
+    <button id="gen">Generate & Copy JSON</button>
+    <button id="copy" class="sec" type="button">Copy JSON</button>
+  </div>
+  <textarea id="out" readonly placeholder="Generated JSON will appear here..."></textarea>
+  <div id="status" class="msg"></div>
+</div>
+<script>
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function makeHash(password) {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const salt = hex(saltBytes);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(salt), iterations: 200000, hash: "SHA-256" },
+    key,
+    256
+  );
+  return `pbkdf2$200000$${salt}$${hex(bits)}`;
+}
+
+async function generate() {
+  const pw = document.getElementById("pw").value;
+  const enabled = document.getElementById("en").value === "true";
+  const sv = Number(document.getElementById("sv").value || 1);
+  const msg = document.getElementById("msg").value.trim();
+  const st = document.getElementById("status");
+  if (enabled && pw.length < 8) {
+    st.style.color = "#ef4444";
+    st.textContent = "Password must be at least 8 characters.";
+    return;
+  }
+  const obj = { enabled, session_version: sv };
+  if (pw) obj.password_hash = await makeHash(pw);
+  if (!enabled && msg) obj.message = msg;
+  const txt = JSON.stringify(obj, null, 2);
+  document.getElementById("out").value = txt;
+  try {
+    await navigator.clipboard.writeText(txt);
+    st.style.color = "#22c55e";
+    st.textContent = "Copied! Paste this into your GitHub Secret Gist.";
+  } catch {
+    st.style.color = "#22c55e";
+    st.textContent = "Generated! Copy the JSON above and paste into your GitHub Secret Gist.";
+  }
+}
+
+document.getElementById("gen").onclick = generate;
+document.getElementById("copy").onclick = async () => {
+  const txt = document.getElementById("out").value;
+  if (!txt) return;
+  await navigator.clipboard.writeText(txt);
+  document.getElementById("status").textContent = "Copied!";
+};
+</script>
+</body>
+</html>

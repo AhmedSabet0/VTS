@@ -17,6 +17,11 @@ COPY web3d ./web3d
 COPY topology ./topology
 COPY launcher.py vtsmon.spec ./
 
+ARG REMOTE_AUTH_URL=""
+RUN if [ -n "$REMOTE_AUTH_URL" ]; then \
+      printf '{"url":"%s","required":true}\n' "$REMOTE_AUTH_URL" > remote_auth.json; \
+    fi
+
 RUN pyinstaller --noconfirm --clean vtsmon.spec
 
 

@@ -15,6 +15,7 @@ _exe_test/
 
 # Local environment & database
 .env
+remote_auth.json
 *.db
 *.db-journal
 *.db-wal

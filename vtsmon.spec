@@ -1,9 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
+import os
 import sys
 from PyInstaller.utils.hooks import collect_all
 
 datas = [('web', 'web'), ('web3d', 'web3d'), ('topology', 'topology')]
+if os.path.isfile('remote_auth.json'):
+    datas.append(('remote_auth.json', '.'))
 binaries = []
 hiddenimports = ['dotenv', 'python_multipart']
 hiddenimports += collect_submodules('pyasn1')

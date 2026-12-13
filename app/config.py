@@ -1,5 +1,6 @@
 """Settings read from the environment (.env or process environment)."""
 
+import json
 import os
 import sys
 
@@ -50,3 +51,22 @@ TIMEZONE = os.getenv("TZ", "Africa/Cairo")
 SYSLOG_PORT = int(os.getenv("SYSLOG_PORT", "5514"))  # compose maps 514/udp+tcp to it
 TRAP_PORT = int(os.getenv("TRAP_PORT", "1162"))      # compose maps 162/udp to it
 RCA_INTERVAL = int(os.getenv("RCA_INTERVAL", "20"))
+
+
+def _load_locked_remote_auth():
+    path = os.path.join(BUNDLE_DIR, "remote_auth.json")
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and data.get("url"):
+                return str(data["url"]).strip(), bool(data.get("required", True))
+        except Exception:
+            pass
+    return "", False
+
+
+_LOCKED_URL, _LOCKED_REQ = _load_locked_remote_auth()
+REMOTE_AUTH_URL = _LOCKED_URL or os.getenv("REMOTE_AUTH_URL", "").strip()
+REMOTE_AUTH_REQUIRED = True if _LOCKED_URL else _bool("REMOTE_AUTH_REQUIRED", "1")
+REMOTE_AUTH_TTL = int(os.getenv("REMOTE_AUTH_TTL", "60"))

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy import desc, select
 
-from . import agent, alerts, config, crypto, engine, logs, passwords, poller, rca, sdwan, topo
+from . import agent, alerts, config, crypto, engine, logs, passwords, poller, rca, remote_auth, sdwan, topo
 from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, Session, Setting, Trend, User, init_db
 from .state import STATE, now
 
@@ -57,9 +57,20 @@ async def current_user(request: Request):
     if not tok:
         raise HTTPException(401, "Login required")
     try:
-        name = signer.unsign(tok, max_age=SESSION_AGE).decode()
+        raw = signer.unsign(tok, max_age=SESSION_AGE).decode()
     except (BadSignature, SignatureExpired):
         raise HTTPException(401, "Session expired")
+    name, sv = raw.rsplit("|", 1) if "|" in raw else (raw, "")
+    if remote_auth.is_enabled():
+        try:
+            pol = await remote_auth.get_policy(force=False)
+        except remote_auth.RemoteAuthError as exc:
+            raise HTTPException(401, str(exc))
+        if pol is not None:
+            if not pol["enabled"]:
+                raise HTTPException(401, pol["message"] or "Access disabled by administrator")
+            if sv != pol["session_version"]:
+                raise HTTPException(401, "Session expired")
     async with Session() as s:
         u = (await s.execute(select(User).where(User.username == name))).scalar_one_or_none()
     if not u:
@@ -82,11 +93,20 @@ async def audit(user, action, detail=""):
 @app.post("/api/login")
 async def login(body: dict, response: Response):
     name, pw = str(body.get("username", "")), str(body.get("password", ""))
+    pol = None
+    if remote_auth.is_enabled():
+        try:
+            pol = await remote_auth.get_policy(force=True)
+        except remote_auth.RemoteAuthError as exc:
+            raise HTTPException(503, str(exc))
+        if pol is not None and not pol["enabled"]:
+            raise HTTPException(403, pol["message"] or "Access disabled by administrator")
     async with Session() as s:
         u = (await s.execute(select(User).where(User.username == name))).scalar_one_or_none()
         if u and u.locked_until and u.locked_until > now():
             raise HTTPException(429, "Too many attempts. Try again in a few minutes.")
-        if not u or not crypto.check_password(pw, u.pw_hash):
+        ok = bool(u) and (remote_auth.verify_password(pw, pol) if pol is not None else crypto.check_password(pw, u.pw_hash))
+        if not ok:
             if u:
                 u.failed += 1
                 if u.failed >= 8:
@@ -97,7 +117,8 @@ async def login(body: dict, response: Response):
         u.failed = 0
         u.locked_until = None
         await s.commit()
-    response.set_cookie(COOKIE, signer.sign(name).decode(), max_age=SESSION_AGE, httponly=True,
+    token_val = f"{name}|{pol['session_version']}" if pol is not None else name
+    response.set_cookie(COOKIE, signer.sign(token_val).decode(), max_age=SESSION_AGE, httponly=True,
                         samesite="lax", secure=config.COOKIE_SECURE)
     return {"username": name, "role": u.role}
 
@@ -110,7 +131,7 @@ async def logout(response: Response):
 
 @app.get("/api/me")
 async def me(u: User = Depends(current_user)):
-    return {"username": u.username, "role": u.role, "demo": config.DEMO_MODE}
+    return {"username": u.username, "role": u.role, "demo": config.DEMO_MODE, "remote_auth": remote_auth.is_enabled()}
 
 
 # ---------------- topology & live state ----------------

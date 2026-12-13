@@ -63,6 +63,11 @@ $("#loginForm").addEventListener("submit", async (e) => {
 });
 $("#logoutBtn").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); showLogin(); });
 $("#pwBtn").addEventListener("click", () => {
+  if (ME && ME.remote_auth) {
+    modal(`<h2>Password</h2><p class="muted">Passwords are managed centrally via Remote Auth (GitHub Gist). Update the remote auth JSON to change the shared password for all users.</p>
+      <div class="form-row"><button type="button" class="btn primary" id="mClose">OK</button></div>`);
+    return;
+  }
   modal(`<h2>Change password</h2><p class="muted">Signed in as <b>${esc(ME.username)}</b></p>
     <form id="myPwForm">
       <div class="form-row"><label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label></div>

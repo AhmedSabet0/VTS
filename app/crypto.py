@@ -2,6 +2,8 @@
 
 import base64
 import hashlib
+import hmac
+import os
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -29,15 +31,31 @@ def dec(token):
 
 
 def hash_password(pw):
-    salt = hashlib.sha256(base64.b64encode(__import__("os").urandom(16))).hexdigest()[:32]
+    salt = hashlib.sha256(base64.b64encode(os.urandom(16))).hexdigest()[:32]
     h = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2**14, r=8, p=1).hex()
     return f"scrypt${salt}${h}"
 
 
 def check_password(pw, stored):
     try:
-        _, salt, h = stored.split("$")
-    except (ValueError, AttributeError):
+        parts = str(stored or "").split("$")
+        scheme = parts[0]
+        if scheme == "scrypt" and len(parts) == 3:
+            _, salt, h = parts
+            test = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2**14, r=8, p=1).hex()
+            return hmac.compare_digest(test, h)
+        if scheme == "pbkdf2" and len(parts) == 4:
+            _, iters, salt, h = parts
+            test = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), int(iters)).hex()
+            return hmac.compare_digest(test, h)
+        if scheme == "sha256" and len(parts) == 3:
+            _, salt, h = parts
+            test = hashlib.sha256((salt + ":" + pw).encode()).hexdigest()
+            return hmac.compare_digest(test, h)
+        if str(stored or "").startswith("sha256:"):
+            h = str(stored).split(":", 1)[1]
+            test = hashlib.sha256(pw.encode()).hexdigest()
+            return hmac.compare_digest(test, h)
+    except (ValueError, TypeError):
         return False
-    test = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2**14, r=8, p=1).hex()
-    return __import__("hmac").compare_digest(test, h)
+    return False
