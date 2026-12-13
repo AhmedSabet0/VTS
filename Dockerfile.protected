@@ -1,6 +1,6 @@
 # Multi-stage build: compiles the application into a standalone Linux binary
 # so no Python source files (.py) exist inside the deployed runtime image.
-FROM python:3.13-slim AS builder
+FROM python:3.13-slim-bookworm AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /build
