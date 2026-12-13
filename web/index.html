@@ -4,24 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VTS Monitor</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%2322c55e'/%3E%3C/svg%3E">
+<link rel="icon" href="/static/favicon.ico" sizes="any">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <div id="login" class="login hidden">
   <form id="loginForm" class="login-card">
-    <h1>VTS Monitor</h1>
-    <p class="muted">Suez Canal VTS network</p>
+    <div class="login-brand">
+      <img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo-lg">
+      <div>
+        <h1>VTS Monitor</h1>
+        <p class="muted" style="margin:2px 0 0">Suez Canal VTS network</p>
+      </div>
+    </div>
     <label>Username <input name="username" autocomplete="username" required></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <button class="btn primary" type="submit">Sign in</button>
     <p id="loginErr" class="err"></p>
+    <p class="credit">Created by GET Technical team</p>
   </form>
 </div>
 
 <div id="app" class="hidden">
   <header class="top">
-    <div class="brand">VTS Monitor <span id="demoTag" class="tag demo hidden">DEMO</span></div>
+    <div class="brand"><img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo"> VTS Monitor <span id="demoTag" class="tag demo hidden">DEMO</span></div>
     <nav id="nav">
       <a href="/3d/">3D map</a>
       <a href="#/map" data-r="map">2D map</a>
@@ -36,6 +42,7 @@
   </header>
   <div id="incBanner" class="inc-banner hidden"></div>
   <main id="view"></main>
+  <footer class="app-footer">Created by GET Technical team</footer>
 </div>
 
 <div id="drawer" class="drawer hidden"></div>

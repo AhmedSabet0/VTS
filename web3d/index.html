@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>VTS Monitor · 3D</title>
+    <link rel="icon" href="/static/favicon.ico" sizes="any" />
     <link rel="stylesheet" href="assets/css/core/tokens.css" />
     <link rel="stylesheet" href="assets/css/layout/chrome.css" />
     <link rel="stylesheet" href="assets/css/components/inspector.css" />
@@ -22,8 +23,13 @@
     <div id="tip"></div>
 
     <div id="brand">
-      <h1>Suez Canal VTS <span>network chart</span></h1>
-      <p id="counts"></p>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="/static/get-group-logo.svg" alt="GET Group" style="width:28px;height:34px;padding:2px;background:#fff;border-radius:5px;object-fit:contain;flex-shrink:0;" />
+        <div>
+          <h1>Suez Canal VTS <span>network chart</span></h1>
+          <p id="counts"></p>
+        </div>
+      </div>
     </div>
 
     <div id="search" role="search">
@@ -75,6 +81,7 @@
     </div>
     <button id="home" class="glass" type="button">Whole canal</button>
     <div id="hint"></div>
+    <div id="getCredit" style="position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:5;font-size:11px;letter-spacing:0.04em;color:rgba(185,205,230,0.75);pointer-events:none;">Created by GET Technical team</div>
 
     <aside id="panel" class="glass" aria-live="polite">
       <header id="phead"></header>

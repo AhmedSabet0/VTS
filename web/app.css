@@ -17,6 +17,11 @@ a:hover { text-decoration: underline; }
 .login { display: grid; place-items: center; height: 100%; }
 .login-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px; width: 320px; display: grid; gap: 12px; }
 .login-card h1 { margin: 0; font-size: 22px; }
+.login-brand { display: flex; align-items: center; gap: 12px; }
+.brand-logo-lg { width: 42px; height: 52px; padding: 3px; background: #fff; border-radius: 6px; object-fit: contain; flex-shrink: 0; }
+.brand-logo { width: 22px; height: 26px; padding: 2px; background: #fff; border-radius: 4px; object-fit: contain; vertical-align: middle; }
+.credit { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+.app-footer { height: 26px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
 label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
 input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -34,7 +39,7 @@ input[type=checkbox] { width: 16px; height: 16px; }
 
 /* header */
 .top { display: flex; align-items: center; gap: 18px; padding: 0 16px; height: 50px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
-.brand { font-weight: 700; font-size: 16px; white-space: nowrap; }
+.brand { font-weight: 700; font-size: 16px; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 nav { display: flex; gap: 4px; }
 nav a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
 nav a.on, nav a:hover { color: var(--text); background: var(--panel2); text-decoration: none; }
@@ -55,8 +60,8 @@ nav a.on, nav a:hover { color: var(--text); background: var(--panel2); text-deco
 .progress i { display: block; height: 100%; background: var(--amber); }
 .progress i.done { background: var(--up); }
 
-main { padding: 16px; }
-main.full { padding: 0; height: calc(100vh - 50px); position: relative; }
+main { padding: 16px; min-height: calc(100vh - 76px); }
+main.full { padding: 0; height: calc(100vh - 76px); position: relative; }
 .page-h { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .page-h h2 { margin: 0; font-size: 18px; }
 .page-h .grow { flex: 1; }

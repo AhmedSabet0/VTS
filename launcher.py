@@ -87,6 +87,7 @@ def main():
     print(f"VTS Monitor ({mode}) starting on http://127.0.0.1:{args.port}")
     print(f"Database: {config.DATABASE_URL}")
     print(f"Topology: {config.TOPOLOGY_FILE}")
+    print("Created by GET Technical team")
     print("Keep this window open while using the monitor. Press Ctrl+C to stop.\n")
 
     no_browser = args.no_browser or config._bool("NO_BROWSER")
