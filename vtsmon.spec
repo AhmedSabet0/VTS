@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
+import sys
 from PyInstaller.utils.hooks import collect_all
 
 datas = [('web', 'web'), ('web3d', 'web3d'), ('topology', 'topology')]
@@ -55,6 +56,6 @@ exe = EXE(
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
-    icon=['app.ico'],
+    icon=['app.ico'] if sys.platform.startswith('win') else None,
     entitlements_file=None,
 )

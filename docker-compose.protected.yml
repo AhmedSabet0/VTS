@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vtsmon
+      POSTGRES_USER: vtsmon
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vtsmon -d vtsmon"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.protected
+    image: vtsmon-protected:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://vtsmon:${DB_PASSWORD}@db:5432/vtsmon
+      TOPOLOGY_FILE: /app/topology/topology.json
+    cap_add:
+      - NET_RAW
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+      - "514:5514/udp"
+      - "514:5514/tcp"
+      - "162:1162/udp"
+    volumes:
+      - ./topology:/app/topology:ro
+
+volumes:
+  pgdata:

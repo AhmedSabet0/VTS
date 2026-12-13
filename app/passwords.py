@@ -7,7 +7,7 @@ import secrets
 from sqlalchemy import select
 
 from . import config, crypto
-from .db import Session, Setting, User, init_db
+from .db import Session, Setting, User, engine, init_db
 
 log = logging.getLogger("vtsmon.passwords")
 SYNC_KEY = "auth_sync"
@@ -125,10 +125,16 @@ async def set_all_passwords(password: str) -> int:
 
 
 async def cli_set_password(username: str, password: str):
-    await init_db()
-    await set_user_password(username, password)
+    try:
+        await init_db()
+        await set_user_password(username, password)
+    finally:
+        await engine.dispose()
 
 
 async def cli_set_all_passwords(password: str) -> int:
-    await init_db()
-    return await set_all_passwords(password)
+    try:
+        await init_db()
+        return await set_all_passwords(password)
+    finally:
+        await engine.dispose()
