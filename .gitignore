@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# PyInstaller build artifacts & binaries
+build/
+dist/
+_exe_test/
+*.log
+
+# Local environment & database
+.env
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

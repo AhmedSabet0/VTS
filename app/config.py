@@ -1,0 +1,52 @@
+"""Settings read from the environment (.env or process environment)."""
+
+import os
+import sys
+
+
+def _bool(name, default="0"):
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
+
+
+FROZEN = getattr(sys, "frozen", False)
+BUNDLE_DIR = sys._MEIPASS if FROZEN else os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+APP_DIR = os.path.dirname(os.path.realpath(sys.executable)) if FROZEN else BUNDLE_DIR
+
+try:
+    from dotenv import load_dotenv
+    _env_path = os.path.join(APP_DIR, ".env")
+    if os.path.isfile(_env_path):
+        load_dotenv(_env_path, override=False)
+except ImportError:
+    pass
+
+
+def _default_db_url():
+    if FROZEN:
+        return "sqlite+aiosqlite:///" + os.path.join(APP_DIR, "vtsmon.db").replace(os.sep, "/")
+    return "sqlite+aiosqlite:///./vtsmon.db"
+
+
+def _default_topology():
+    ext = os.path.join(APP_DIR, "topology", "topology.json")
+    if FROZEN and os.path.isfile(ext):
+        return ext
+    return os.path.join(BUNDLE_DIR, "topology", "topology.json")
+
+
+DATABASE_URL = os.getenv("DATABASE_URL", _default_db_url())
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+ADMIN_USER = os.getenv("ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+ALL_USERS_PASSWORD = os.getenv("ALL_USERS_PASSWORD", "")
+DEMO_MODE = _bool("DEMO_MODE")
+COOKIE_SECURE = _bool("COOKIE_SECURE")
+TOPOLOGY_FILE = os.getenv("TOPOLOGY_FILE", _default_topology())
+WEB_DIR = os.path.join(BUNDLE_DIR, "web")
+PING_INTERVAL = int(os.getenv("PING_INTERVAL", "30"))
+SNMP_INTERVAL = int(os.getenv("SNMP_INTERVAL", "60"))
+HOST_PING_INTERVAL = int(os.getenv("HOST_PING_INTERVAL", "60"))
+TIMEZONE = os.getenv("TZ", "Africa/Cairo")
+SYSLOG_PORT = int(os.getenv("SYSLOG_PORT", "5514"))  # compose maps 514/udp+tcp to it
+TRAP_PORT = int(os.getenv("TRAP_PORT", "1162"))      # compose maps 162/udp to it
+RCA_INTERVAL = int(os.getenv("RCA_INTERVAL", "20"))

@@ -1,0 +1,145 @@
+/* Design tokens, page base, scene labels and tooltip */
+/* One visual world: the canal at night seen from a traffic-control room.
+   Layout: full-bleed 3D stage, floating glass rails (left: sites, right: inspector), legend dock bottom-left. */
+:root {
+  color-scheme: dark;
+  --ink: #050b16; /* night water */
+  --ink-2: #0a1526; /* panel base */
+  --ink-3: #12233d; /* raised */
+  --line: #1f3a5c; /* hairlines */
+  --text: #dcebff;
+  --muted: #7f9bbd;
+  --canal: #2fe0d0; /* accent: canal light */
+  --mpls: #ffb347; /* MPLS transport */
+  --p1: #c08bff; /* Private1 transport */
+  --mgmt: #4fd8ff; /* management */
+  --fw: #ff6b5e; /* firewall paths */
+  --ok: #3ee58f;
+  --bk: #ffc857;
+  --sp: #35506f;
+  --est: #ff9d5c;
+  --f-display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--f-body);
+  font-size: 14px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--canal);
+  outline-offset: 2px;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(120% 90% at 60% 0%, #0d2140 0%, #07101f 45%, #03070f 100%);
+}
+#stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.lb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  pointer-events: auto;
+  will-change: transform;
+}
+.lb-site {
+  font-family: var(--f-display);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 9px 3px;
+  border: 1px solid color-mix(in srgb, var(--c, var(--canal)) 55%, transparent);
+  border-radius: 3px;
+  background: rgba(5, 11, 22, 0.72);
+  color: var(--text);
+  backdrop-filter: blur(4px);
+}
+.lb-site i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c, var(--canal));
+  margin-right: 7px;
+  box-shadow: 0 0 8px var(--c, var(--canal));
+}
+.lb-site:hover {
+  background: rgba(18, 35, 61, 0.95);
+}
+.lb-dev {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: rgba(5, 11, 22, 0.8);
+  color: #bfe6ff;
+  border-left: 2px solid var(--c, var(--mgmt));
+  pointer-events: none;
+}
+.lb-dev small {
+  color: var(--muted);
+  margin-left: 6px;
+}
+#tip {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  display: none;
+  padding: 7px 10px;
+  background: rgba(8, 17, 32, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+  max-width: 280px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+#tip b {
+  font-family: var(--f-display);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+#tip code {
+  display: block;
+  font-family: var(--f-mono);
+  color: var(--canal);
+  font-size: 12px;
+  margin-top: 2px;
+}
+#tip span {
+  color: var(--muted);
+}

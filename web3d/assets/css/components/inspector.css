@@ -1,0 +1,218 @@
+/* Inspector: front panel, port rows, tables, device lists */
+.face button {
+  aspect-ratio: 1.25;
+  border-radius: 2px;
+  border: 1px solid #223a57;
+  background: #0c1a2c;
+  padding: 0;
+  position: relative;
+  font-family: var(--f-mono);
+  font-size: 8.5px;
+  color: #56708f;
+  min-width: 0;
+}
+.face button.a {
+  background: color-mix(in srgb, var(--ok) 30%, #06121c);
+  border-color: var(--ok);
+  color: #d9ffe9;
+  box-shadow: 0 0 8px rgba(62, 229, 143, 0.35);
+}
+.face button.b {
+  background: color-mix(in srgb, var(--bk) 22%, #06121c);
+  border-color: var(--bk);
+  color: #fff2cf;
+}
+.face button.e::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--est);
+}
+.face button.sel {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.face button.sfp {
+  border-style: dashed;
+  border-radius: 0;
+}
+.face button.x {
+  box-shadow: inset 0 0 0 1px var(--fw);
+}
+.filters {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.row {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--rc, var(--sp));
+  border-radius: 5px;
+  padding: 8px 10px;
+  background: rgba(5, 11, 22, 0.4);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+}
+.row.sel {
+  background: rgba(47, 224, 208, 0.1);
+  border-color: var(--canal);
+}
+.row .pt {
+  font-family: var(--f-mono);
+  font-weight: 600;
+  font-size: 12.5px;
+  grid-row: span 2;
+  align-self: start;
+  min-width: 58px;
+}
+.row .top {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.row .dst {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--f-mono);
+  font-size: 12.5px;
+  color: #cfe6ff;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.dst {
+  text-decoration: underline;
+  text-decoration-color: rgba(127, 155, 189, 0.5);
+  text-underline-offset: 3px;
+}
+button.dst:hover {
+  color: var(--canal);
+}
+.row .dp {
+  font-family: var(--f-mono);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.row .meta {
+  grid-column: 2;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tag {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  color: #b9cde6;
+  white-space: nowrap;
+}
+.tag.v {
+  border-color: color-mix(in srgb, var(--mgmt) 60%, transparent);
+  color: #bfefff;
+}
+.tag.k {
+  border-color: color-mix(in srgb, var(--p1) 60%, transparent);
+  color: #e3ccff;
+}
+.tag.e {
+  border-color: var(--est);
+  color: #ffd2b3;
+}
+.tag.ip {
+  border-color: color-mix(in srgb, var(--canal) 60%, transparent);
+  color: var(--canal);
+}
+.row .note {
+  grid-column: 2;
+  font-size: 11.5px;
+  color: #9fb6d3;
+  overflow-wrap: anywhere;
+}
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+}
+.kv dt {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding-top: 2px;
+}
+.kv dd {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.tbl th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.tbl td {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(31, 58, 92, 0.5);
+  font-family: var(--f-mono);
+  overflow-wrap: anywhere;
+}
+.tbl td:nth-child(2) {
+  color: var(--canal);
+  white-space: nowrap;
+}
+.scroll {
+  overflow-x: auto;
+}
+.devlist {
+  display: grid;
+  gap: 6px;
+}
+.devlist button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--c);
+  background: rgba(5, 11, 22, 0.4);
+  border-radius: 5px;
+  padding: 7px 10px;
+  text-align: left;
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+.devlist button:hover {
+  background: var(--ink-3);
+}
+.devlist code {
+  color: var(--canal);
+}

@@ -1,0 +1,315 @@
+/* Side panel for devices, hosts and sites */
+"use strict";
+
+/* ---------------------------------------------------------------- inspector */
+const panel = $("#panel"),
+  phead = $("#phead"),
+  pbody = $("#pbody");
+let current = null,
+  portFilter = "live";
+const stColor = (st) =>
+  st === "Active" ? "var(--ok)" : st === "Backup" ? "var(--bk)" : "var(--sp)";
+const objOf = (name) => devs[name] || null;
+function portRow(d, p, i) {
+  const peer = p._peer || p._ep;
+  const ip = p._ep ? p._ep.ip : p._peer && p._peer.ip;
+  const note =
+    p.note && !(p._ep && String(p.note).trim() === p._ep.ip)
+      ? `<div class="note">${esc(p.note)}</div>`
+      : "";
+  return `<div class="row" id="r${i}" data-st="${esc(p.st)}" style="--rc:${stColor(p.st)}">
+    <span class="pt">${esc(p.p)}</span>
+    <div class="top">${p.dst && p.dst !== "—" ? (peer ? `<button class="dst" type="button" data-go="${i}">${esc(p.dst)}</button>` : `<span class="dst">${esc(p.dst)}</span>`) : `<span class="dst" style="color:var(--muted)">${esc(p.st === "Spare" ? "Spare" : p.role || "")}</span>`}
+      ${p.dp && p.dp !== "—" ? `<span class="dp">⇢ ${esc(p.dp)}</span>` : ""}</div>
+    <div class="meta">${p.role && p.dst ? `<span>${esc(p.role)}</span>` : ""}
+      ${p.vlan != null ? `<span class="tag v">VLAN ${esc(p.vlan)}</span>` : ""}${ip ? `<span class="tag ip">${esc(ip)}</span>` : ""}
+      ${p.t === "sfp" ? `<span class="tag">SFP slot</span>` : p.t === "sfp+" ? `<span class="tag">10G SFP+ (FortiLink)</span>` : p.t === "shared" ? `<span class="tag">RJ-45 / SFP shared</span>` : ""}${p.notOnModel ? `<span class="tag e">not on this model</span>` : ""}${p._shut ? `<span class="tag e">admin down</span>` : ""}${p._vb != null ? `<span class="tag e">set to VLAN ${esc(p._vb)}</span>` : ""}${p.link ? `<span class="tag">${esc(p.link)}</span>` : ""}${p.label ? `<span class="tag">${esc(p.label)}</span>` : ""}
+      ${p.knc ? `<span class="tag k">KNC ${esc(p.knc)}</span>` : ""}${p.loc ? `<span class="tag">${esc(p.loc)}</span>` : ""}
+      ${p.st === "Backup" ? `<span class="tag" style="border-color:var(--bk);color:var(--bk)">Backup</span>` : ""}</div>${note}</div>`;
+}
+function head(kind, title, ip, color, whereHtml) {
+  panel.style.setProperty("--pc", css(color));
+  phead.innerHTML = `<button id="px" type="button" aria-label="Close inspector">×</button><div class="kind">${esc(kind)}</div><h3>${esc(title)}</h3>
+    ${ip ? `<div class="ipline"><span class="ip">${esc(ip)}</span><button class="copy" type="button" data-copy="${esc(ip)}">Copy</button></div>` : ""}
+    ${whereHtml ? `<div class="where">${whereHtml}</div>` : ""}`;
+}
+function deviceWhere(d) {
+  const site = `Site: <button type="button" data-site="${esc(d.site.key)}">${esc(d.site.title)}</button>`;
+  if (d.ghost) return site + " · no port mapping file yet, showing what other devices say about it";
+  if (!d.hidden && d.kind !== "ext")
+    return site + ` · <button type="button" data-fail="${esc(d.name)}">Test its failure</button>`;
+  return site;
+}
+function renderDevice(d) {
+  const n = (st) => d.ports.filter((p) => p.st === st).length;
+  head(KIND[d.kind].label, d.name, d.ip || "", KIND[d.kind].color, deviceWhere(d));
+  if (SIMX && SIMX.canCli(d))
+    phead.insertAdjacentHTML(
+      "beforeend",
+      `<div class="cliline"><button type="button" class="clibtn" data-cli="${esc(d.name)}">Open console</button><span>Simulated CLI. Changes show on the map.</span></div>`
+    );
+  const logic = logicalHtml(d) + (SIMX ? SIMX.infoHtml(d) : "");
+  if (!d.ports.length) {
+    pbody.innerHTML = logic;
+    return;
+  }
+  const cols = d.ports.length > 30 ? 13 : d.ports.length > 12 ? 12 : Math.max(4, d.ports.length);
+  const H = d.hw,
+    hwHtml = !H
+      ? ""
+      : `<div class="sec"><h4>Hardware</h4><dl class="kv">${H.model ? `<dt>Model</dt><dd>${esc(H.model)}</dd><dt>Ports</dt><dd>${H.total} · ${esc(H.summary)}</dd><dt>In port mapping</dt><dd>${d.ports.filter((p) => !p.hwOnly).length} of ${d.ports.length}</dd><dt>Source</dt><dd>${esc(H.src)}</dd>` : `<dt>Model</dt><dd>${esc(H.note)}</dd><dt>Ports</dt><dd>${d.ports.length} documented in the port mapping</dd>`}</dl>${
+          H.extra
+            ? `<div class="warn med" style="margin-top:8px"><b>${H.extra} ports are not on this model</b>The port mapping uses ${esc(
+                d.ports
+                  .filter((p) => p.notOnModel)
+                  .map((p) => p.p)
+                  .slice(0, 3)
+                  .join(", ")
+              )}${H.extra > 3 ? " …" : ""}, which a ${esc(H.model.split(" ")[0])} with its module does not have. Check the model or the port mapping.</div>`
+            : ""
+        }</div>`;
+  pbody.innerHTML = `${logic}${hwHtml}<div class="stats"><div class="stat" style="--c:var(--ok)"><b>${n("Active")}</b><span>Active</span></div><div class="stat" style="--c:var(--bk)"><b>${n("Backup")}</b><span>Backup</span></div><div class="stat" style="--c:#7f9bbd"><b>${n("Spare")}</b><span>Spare</span></div></div>
+   <div class="sec"><h4>Front panel</h4><div class="face" style="--cols:${cols}">${d.ports.map((p, i) => `<button type="button" data-port="${i}" class="${p.st === "Active" ? "a" : p.st === "Backup" ? "b" : ""}${/sfp|shared/.test(p.t || "") ? " sfp" : ""}${p.notOnModel ? " x" : ""}${p._shut ? " dn" : ""}" title="${esc(p.p)}${p.t === "sfp" ? " (SFP)" : ""} ${esc(p.dst || p.note || p.st)}">${esc((/^(MGMT|DMZ|WAN\d|HA\d|X\d)$/.test(String(p.p)) ? String(p.p) : String(p.p).split("/").pop().replace(/[^\d]/g, "")) || "·")}</button>`).join("")}</div></div>
+   <div class="sec"><h4>Ports</h4><div class="filters">${[
+     ["live", "Connected"],
+     ["Backup", "Backup"],
+     ["Spare", "Spare"],
+     ["all", "All"],
+   ]
+     .map(
+       ([k, l]) =>
+         `<button type="button" class="chip" data-f="${k}" aria-pressed="${portFilter === k}">${l}</button>`
+     )
+     .join("")}</div>
+   <div class="rows">${d.ports.map((p, i) => portRow(d, p, i)).join("")}</div></div>`;
+  applyFilter();
+}
+function applyFilter() {
+  pbody.querySelectorAll(".row[data-st]").forEach((r) => {
+    const st = r.dataset.st;
+    r.style.display =
+      portFilter === "all" || (portFilter === "live" ? st !== "Spare" : st === portFilter)
+        ? ""
+        : "none";
+  });
+  pbody
+    .querySelectorAll("[data-f]")
+    .forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === portFilter));
+}
+function renderEndpoint(e) {
+  const r = e.rec || {};
+  head(
+    e.role ? e.role + " host" : "Host",
+    e.name,
+    e.ip,
+    e.color,
+    `Site: <button type="button" data-site="${esc(e.site.key)}">${esc(e.site.title)}</button>${e.room ? " · " + esc(e.room) : ""}`
+  );
+  const kv = [
+    ["VLAN", e.vlan],
+    ["Mask", r.mask],
+    ["Gateway", r.gw],
+    ["Runs", r.comp],
+    ["OS", r.desc],
+    ["Type", r.type],
+    ["Location", r.loc],
+  ].filter((x) => x[1] != null && x[1] !== "");
+  pbody.innerHTML = `<div class="sec"><h4>Addressing</h4><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("") || "<dd>Not in the IP list by name. The address comes from the port mapping.</dd>"}</dl></div>
+   <div class="sec"><h4>Plugged into</h4><div class="rows">${e.conns
+     .map(
+       (
+         c,
+         i
+       ) => `<div class="row" style="--rc:${stColor(c.port.st)}"><span class="pt">${esc(c.port.p)}</span><div class="top"><button class="dst" type="button" data-dev="${esc(c.dev.name)}">${esc(c.dev.name)}</button>${c.port.dp && c.port.dp !== "—" ? `<span class="dp">host port ${esc(c.port.dp)}</span>` : ""}</div>
+     <div class="meta">${c.port.vlan != null ? `<span class="tag v">VLAN ${esc(c.port.vlan)}</span>` : ""}${c.port.link ? `<span class="tag">${esc(c.port.link)}</span>` : ""}${c.port.label ? `<span class="tag">${esc(c.port.label)}</span>` : ""}${c.port.knc ? `<span class="tag k">KNC ${esc(c.port.knc)}</span>` : ""}${c.port.st === "Backup" ? `<span class="tag" style="border-color:var(--bk);color:var(--bk)">Backup, not cabled</span>` : ""}</div></div>`
+     )
+     .join("")}</div></div>`;
+}
+function siteWhere(s) {
+  const what =
+    s.key === "X-T6"
+      ? "2 SHDSL links into the firewalls"
+      : s.devices.filter((d) => !d.ghost && d.kind !== "ctrl").length +
+        " network devices · " +
+        s.endpoints.length +
+        " connected hosts";
+  if (PATH_SITES.includes(s.key))
+    return (
+      what +
+      ` · <button type="button" data-pathfrom="${s.key}">Path from here to another site</button>`
+    );
+  return what;
+}
+function renderSite(s) {
+  head(
+    s.ghost ? "Site without a port mapping" : s.key === "X-T6" ? "External system" : s.grp,
+    s.title,
+    "",
+    s.c,
+    siteWhere(s)
+  );
+  const wan = links.filter((l) => l.inter && !l.backup && (l.a.site === s || l.b.site === s));
+  const ipRows = Object.entries(DATA.ip)
+    .filter(([, v]) => v.site === s.key)
+    .sort((a, b) => a[1].ip.localeCompare(b[1].ip, undefined, { numeric: true }));
+  const logic = siteLogicalHtml(s),
+    shown = s.devices.filter((d) => d.kind !== "ctrl" || mode !== "physical");
+  pbody.innerHTML = `${logic}<div class="sec"><h4>${s.key === "X-T6" ? "External system" : "Network devices"}</h4><div class="devlist">${shown
+    .map(
+      (d) =>
+        `<button type="button" data-dev="${esc(d.name)}" style="--c:${css(KIND[d.kind].color)}"><span>${esc(d.name)}</span><code>${esc(d.ip || "")}</code></button>`
+    )
+    .join("")}</div></div>
+   ${
+     wan.length
+       ? `<div class="sec"><h4>Links leaving this site</h4><div class="rows">${wan
+           .map((l) => {
+             const mine = l.a.site === s ? [l.a, l.pa, l.b, l.pb] : [l.b, l.pb, l.a, l.pa];
+             return `<div class="row" style="--rc:${css(C[l.cls])}"><span class="pt">${esc(mine[0].kind === "ext" ? "SHDSL" : mine[1] || "")}</span><div class="top"><button class="dst" type="button" data-dev="${esc(mine[2].name)}">${esc(mine[2].name)}</button><span class="dp">⇢ ${esc(mine[3] || "")}</span></div><div class="meta"><span>from ${esc(mine[0].name)}</span>${l.row.link ? `<span class="tag">${esc(l.row.link)}</span>` : ""}</div>${l.row.note ? `<div class="note">${esc(l.row.note)}</div>` : ""}</div>`;
+           })
+           .join("")}</div></div>`
+       : ""
+   }
+   ${ipRows.length ? `<div class="sec"><h4>Addresses at this site (${ipRows.length})</h4><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>IP</th><th>VLAN</th><th>Runs</th></tr></thead><tbody>${ipRows.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v.ip)}</td><td>${esc(v.vlan ?? "")}</td><td>${esc(v.comp)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
+}
+function highlightPort(d, i) {
+  const p = d.ports[i];
+  clearHL();
+  setDim(true);
+  pbody.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
+  const fb = pbody.querySelector(`[data-port="${i}"]`),
+    row = pbody.querySelector("#r" + i);
+  if (fb) fb.classList.add("sel");
+  if (row) {
+    if (row.style.display === "none") {
+      portFilter = "all";
+      applyFilter();
+    }
+    row.classList.add("sel");
+    row.scrollIntoView({ block: "nearest", behavior: REDUCED ? "auto" : "smooth" });
+  }
+  if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
+  else if (p._ep) hlCurve(new THREE.LineCurve3(d.pos, p._ep.pos), WHITE, false);
+}
+function select(o, opts) {
+  opts = opts || {};
+  if (o.isLink) return selectLink(o, opts);
+  if (mode === "failure" && o.net && o.kind !== "ext" && !opts.inspect) return runFailure(o);
+  clearFail();
+  if (opts.inspect && mode === "failure") setMode("physical");
+  stopFlow();
+  if (o.hidden && mode !== "logical") setMode("logical");
+  if (!o.devices && !o.net && mode === "logical" && o.site.key !== "X-T6") setMode("physical");
+  if (mode === "logical" && o.twin && !o.primary) o = o.twin;
+  current = o;
+  clearHL();
+  panel.classList.add("open");
+  $("#hint").style.opacity = 0;
+  $("#results").style.display = "none";
+  document
+    .querySelectorAll("#sites button")
+    .forEach((b) => b.classList.toggle("on", b.dataset.site === (o.site ? o.site.key : o.key)));
+  $("#rail").classList.remove("open");
+  if (o.devices) {
+    // site
+    renderSite(o);
+    setDim(false);
+    ring.visible = false;
+    if (!opts.stay) flyTo(o.center, Math.max(34, o.size * 1.9));
+  } else if (o.net) {
+    renderDevice(o);
+    setDim(true);
+    const P = curPos(o);
+    ring.visible = true;
+    ring.position.set(P.x, P.y - 0.5, P.z);
+    ring.scale.setScalar(o.kind === "router" ? 1.15 : 1.7);
+    for (const p of o.ports) {
+      if (p.st === "Spare") continue;
+      if (p._link && !p._link.backup) {
+        if (p._link.obj.visible) hlCurve(p._link.curve, C[p._link.cls], p._link.inter);
+      } else if (p._ep && p.st === "Active" && mode === "physical")
+        hlCurve(new THREE.LineCurve3(o.pos, p._ep.pos), p._ep.color, false);
+    }
+    if (mode === "logical") {
+      const mine = logicLinks.filter((l) => l.a === o || l.b === o);
+      for (const l of mine) hlCurve(l.curve, l.color, l.inter);
+      showLL(mine);
+    }
+    if (!opts.stay) flyTo(P, o.site.endpoints.length > 12 ? 30 : 22);
+  } else {
+    renderEndpoint(o);
+    setDim(true);
+    ring.visible = true;
+    ring.position.set(o.pos.x, 0.12, o.pos.z);
+    ring.scale.setScalar(0.55);
+    for (const c of o.conns)
+      if (c.port.st === "Active") hlCurve(new THREE.LineCurve3(o.pos, c.dev.pos), o.color, false);
+    if (!opts.stay) flyTo(o.pos, 22);
+  }
+  pbody.scrollTop = 0;
+  controls.autoRotate = false;
+  $("#tSpin").setAttribute("aria-pressed", "false");
+}
+function closePanel() {
+  panel.classList.remove("open");
+  current = null;
+  clearHL();
+  stopFlow();
+  clearFail();
+  setDim(false);
+  ring.visible = false;
+  document.querySelectorAll("#sites button.on").forEach((b) => b.classList.remove("on"));
+}
+panel.addEventListener("click", (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) return;
+  if (t.id === "px") return closePanel();
+  if (t.dataset.cli) return SIMX.open(devs[t.dataset.cli]);
+  if (t.dataset.flow != null) return showFlow(+t.dataset.flow);
+  if (t.dataset.flows != null) return showFlows();
+  if (t.dataset.hop != null) {
+    const d = devs[t.dataset.hop];
+    if (d) flyTo(d.pos, 26);
+    return;
+  }
+  if (t.dataset.fail) return runFailure(devs[t.dataset.fail]);
+  if (t.dataset.pc) {
+    pathSel.c = t.dataset.pc;
+    pbody
+      .querySelectorAll("[data-pc]")
+      .forEach((x) => x.setAttribute("aria-pressed", x.dataset.pc === pathSel.c));
+    return;
+  }
+  if (t.dataset.path) return runPath();
+  if (t.dataset.pathfrom) {
+    pathSel.a = t.dataset.pathfrom;
+    if (pathSel.b === pathSel.a)
+      pathSel.b = pathSel.a === "DC-ISMAILIA" ? "DC-PORTSAID" : "DC-ISMAILIA";
+    return showFlows();
+  }
+  if (t.dataset.inspect) return select(devs[t.dataset.inspect], { inspect: true });
+  if (t.dataset.failhome) return showFailHome();
+  if (t.dataset.copy) {
+    navigator.clipboard
+      .writeText(t.dataset.copy)
+      .then(() => {
+        t.textContent = "Copied";
+        setTimeout(() => (t.textContent = "Copy"), 1200);
+      })
+      .catch(() => {
+        t.textContent = "Select the IP to copy";
+      });
+    return;
+  }
+  if (t.dataset.site) return select(sites[t.dataset.site]);
+  if (t.dataset.dev) return select(devs[t.dataset.dev]);
+  if (t.dataset.f) {
+    portFilter = t.dataset.f;
+    return applyFilter();
+  }
+  if (t.dataset.port != null) return highlightPort(current, +t.dataset.port);
+  if (t.dataset.go != null) {
+    const p = current.ports[+t.dataset.go];
+    return select(p._peer || p._ep);
+  }
+});

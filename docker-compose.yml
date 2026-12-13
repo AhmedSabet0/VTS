@@ -1,0 +1,58 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vtsmon
+      POSTGRES_USER: vtsmon
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vtsmon -d vtsmon"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    image: vtsmon:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://vtsmon:${DB_PASSWORD}@db:5432/vtsmon
+    cap_add:
+      - NET_RAW          # ICMP ping
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+      - "514:5514/udp"   # syslog from routers, switches, firewalls, servers
+      - "514:5514/tcp"
+      - "162:1162/udp"   # SNMP traps
+    volumes:
+      - ./topology:/app/topology:ro
+
+  # Local AI model (optional): docker compose --profile ai up -d
+  # Needs an NVIDIA GPU with the NVIDIA Container Toolkit; remove the "deploy" block to run on CPU.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      OLLAMA_KEEP_ALIVE: "24h"     # keep the model in memory between questions
+      OLLAMA_CONTEXT_LENGTH: "16384"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  pgdata:
+  ollama:

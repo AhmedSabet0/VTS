@@ -1,0 +1,74 @@
+/* Phone layout and reduced motion */
+@media (max-width: 860px) {
+  #modes {
+    top: 92px;
+  }
+  .seg button {
+    padding: 6px 9px;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+  }
+  #rail {
+    top: 140px !important;
+  }
+  #brand h1 {
+    font-size: 16px;
+  }
+  #brand p {
+    display: none;
+  }
+  #search {
+    top: 44px;
+  }
+  #rail {
+    top: 96px;
+    bottom: auto;
+    max-height: 55vh;
+    transform: translateX(calc(-100% - 30px));
+    transition: transform 0.35s;
+    z-index: 11;
+  }
+  #rail.open {
+    transform: none;
+  }
+  .dock {
+    display: none;
+  }
+  #menuBtn {
+    display: block;
+    position: fixed;
+    right: 16px;
+    top: 8px;
+    z-index: 12;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: var(--f-display);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  #panel {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    top: auto;
+    bottom: 8px;
+    height: 62vh;
+    transform: translateY(calc(100% + 30px));
+  }
+  #hint {
+    display: none;
+  }
+  #home {
+    bottom: auto;
+    top: 8px;
+    right: 92px;
+    padding: 6px 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel,
+  #rail {
+    transition: none;
+  }
+}

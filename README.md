@@ -1,0 +1,374 @@
+# VTS Monitor
+
+نظام مراقبة لشبكة الـ VTS، متفصّل على الشبكة دي بالظبط:
+
+- **بياخد من الأجهزة نفسها:** ping كل 30 ثانية، وSNMP كل دقيقة من كل راوتر وسويتش وفايروول. بيقرا حالة كل بورت والـ traffic والـ errors، والـ CPU والـ memory والـ uptime، وحالة أعضاء الـ stack، وحالة الـ HA في الـ FortiGate.
+- **رسمة 3D للقناة كلها (الصفحة الرئيسية):** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من **2D map**.
+- **Map (أول ما تفتح الـ 3D):** كل المواقع على خريطة 3D للقناة: الـ DCs والـ Control Center والمكاتب مباني، ومواقع الرادار برج رادار بيلف. لون القاعدة تحت كل موقع هو حالته live (أخضر كله شغال، برتقاني فيه host واقع، أحمر فيه جهاز واقع وبينبض). اضغط على أي موقع (البرج أو المبنى أو اسمه) والكاميرا تدخل جواه، ويفتحلك الـ physical topology بتاعه لوحده: الراوترات والفايروولات والسويتشات والـ hosts والكابلات، وباقي المواقع مستخبية. **Back to map** أو Escape بيرجعك على الخريطة في نفس المكان. الخريطة مرسومة من Natural Earth جوه الملفات، فبتشتغل من غير إنترنت.
+- **الـ topology live:**
+  - الجهاز اللي واقع بيتشطب على الرسمة بـ X أحمر، والـ links بتاعته بتبقى أحمر متقطّع.
+  - الأجهزة اللي اتعزلت بسببه بتبان رمادي متقطّع ومكتوب عليها "behind" اسم الجهاز اللي هو السبب. فإنت بتشوف السبب الحقيقي بس، والـ alert بيوصلك عنه هو بس.
+- **خطة نقل الكابلات أوتوماتيك:**
+  - أول ما سويتش أو راوتر أو فايروول يقع، بيتفتح Incident فيه كل كابل لازم يتنقل: الـ Cable Label والـ KNC No، وهيتشال من أنهي بورت ويتركّب في أنهي بورت.
+  - الخطة جاية من الـ backup ports اللي في الـ port mapping.
+  - الأجهزة اللي هتتنقل لها كابلات بتبان على الرسمة بإطار أصفر، وعليها عدد الكابلات، والكابلات نفسها خطوط صفرا متقطّعة.
+  - الفني بيدوس **Mark moved** بعد ما ينقل الكابل. ولما السويتش يقول إن البورت الجديد بقى up، الخطوة بتخضرّ لوحدها (**Link up**).
+  - الخطة كلها بتتبعت في الـ alert، والـ Incident بيتطبع PDF.
+- **Failure drill:** من أي جهاز تقدر تشوف "لو وقع هيحصل إيه"، والخطة بتاعته على الرسمة، من غير ما تلمس الشبكة.
+- **Problems** بـ severity، و**Alerts** على Email وTeams وTelegram وأي webhook، و**graphs** لكل جهاز وكل بورت، و**Hosts** (الـ 235 جهاز اللي في الـ IP List) بالـ ping، و**users** (admin / viewer) و**audit log**.
+
+---
+
+## 1. التشغيل
+
+**المطلوب:** Linux VM عليها Docker وDocker Compose، وتوصل للـ management IPs بتاعة الأجهزة (`100.125.x.x` و`100.64/65.x.x` والـ firewalls).
+
+```bash
+cd vtsmon
+cp .env.example .env
+nano .env                    # غيّر DB_PASSWORD و ADMIN_PASSWORD و SECRET_KEY
+openssl rand -base64 48      # حط الناتج في SECRET_KEY
+docker compose up -d --build
+docker compose logs -f app   # لحد ما تشوف: VTS Monitor ready
+```
+
+افتح `http://SERVER-IP:8080` وادخل بالـ ADMIN_USER والـ ADMIN_PASSWORD.
+
+- **عايز تشوف الشكل الأول؟** سيب `DEMO_MODE=1`. الأرقام بتتولّد لوحدها، ومفيش أي حاجة بتتبعت للشبكة. في الـ demo تقدر توقّع أي جهاز (اضغط عليه ثم **Simulate failure**)، وتشوف الـ incident والخطة، وتجرّب Mark moved.
+- **للشبكة الحقيقية:** خلّي `DEMO_MODE=0` واعمل `docker compose up -d`.
+
+> **مهم:** خلّي نسخة من الـ `SECRET_KEY`، لأنه هو اللي بيشفّر الـ SNMP communities والـ v3 keys جوه الـ database. لو ضاع، هتكتبهم تاني.
+
+### لو السيرفر مالوش إنترنت (وده الطبيعي عندنا)
+
+اعمل الـ build على أي جهاز عليه إنترنت وDocker، وانقله:
+
+```bash
+# على الجهاز اللي عليه إنترنت
+docker compose build
+docker pull postgres:16-alpine
+docker save vtsmon:latest postgres:16-alpine | gzip > vtsmon-images.tar.gz
+
+# انقل الملف ده وفولدر vtsmon للسيرفر، وبعدين على السيرفر:
+docker load < vtsmon-images.tar.gz
+docker compose up -d          # من غير --build
+```
+
+---
+
+## 2. أول مرة: اربط الرسمة بالأجهزة الحقيقية
+
+1. **Devices:** كل الأجهزة ظاهرة بالـ IP اللي في الـ port mapping، والـ ping شغال عليهم من الأول. لو IP مختلف، ادخل على الجهاز وعدّله.
+2. **SNMP لكذا جهاز مرة واحدة:** اعمل filter بالـ site أو النوع، وعلّم على الأجهزة، ودوس **SNMP settings for selected…**. الـ IP مش بيتغيّر من هنا.
+3. **Test SNMP:** من صفحة الجهاز. هيقولك رد ولا لأ، وعدد البورتات اللي اتربطت بالـ port mapping. ولو بورت ما اتربطش، اختار اسمه الصح في خانة **Override** جنبه واعمل Save.
+4. **Hosts:** الـ ping شغال على كل الـ hosts. تقدر تقفله لـ site كامل أو لـ host معيّن.
+5. **Settings:** فعّل الـ alerts (غالباً Email على الـ SMTP الداخلي، لأن مفيش إنترنت)، وجرّبها بزرار **Send a test**.
+
+### ربط البورتات
+
+الأداة بتربط أسماء الـ port mapping بأسماء الجهاز لوحدها:
+
+| في الـ port mapping | الجهاز بيقول | ملاحظات |
+|---|---|---|
+| `G1/0/7` | `GigabitEthernet1/0/7` أو `Gi1/0/7` | |
+| `Port5` | `port5` | FortiGate |
+| `G0/7` | `gi1/0/7` | C1300: بيربط بآخر رقم لو مش متكرر |
+
+- **الـ stacks** (زي A-SW01/02 وU-SW01/02): ليهم IP واحد، فالأداة بتعمل poll مرة واحدة. بورتات `G1/x` بتروح للعضو الأول و`G2/x` للتاني. لو عضو وقع والتاني شغال، الأداة بتعرف من الـ StackWise MIB، والعضو الواقع بس هو اللي بيتشطب.
+- **الـ FortiGate HA:** الـ cluster IP بيرد من الـ primary، وFW02 بيتعرف من جدول الـ HA. لو FW02 ما ظهرش في الجدول، بيتعلّم down.
+
+---
+
+## 3. الـ config على الأجهزة
+
+الفايروول لازم يسمح بـ **ICMP** و**UDP 161** من سيرفر المراقبة للـ management IPs.
+
+### Cisco IOS XE (C9200L / C9300)، SNMPv3
+
+```
+ip access-list standard SNMP-VTSMON
+ permit <MONITOR-IP>
+snmp-server view VTSMON iso included
+snmp-server group VTSMON v3 priv read VTSMON access SNMP-VTSMON
+snmp-server user vtsmon VTSMON v3 auth sha <AUTH-PASS> priv aes 128 <PRIV-PASS>
+```
+
+ولو هتستخدم v2c: `snmp-server community <COMMUNITY> RO SNMP-VTSMON`
+
+### SD-WAN edges (ISR1100 وC8300 في controller mode)
+
+الـ SNMP بيتعمل من **vManage** بالـ SNMP feature template، مش من الـ CLI. اتأكد إنه بيرد على الـ VPN اللي سيرفر المراقبة جاي منه (VPN 500 / `100.125.x.x`).
+
+### Catalyst 1300
+
+```
+snmp-server group VTSMON v3 priv read Default
+snmp-server user vtsmon VTSMON v3 auth sha <AUTH-PASS> priv <PRIV-PASS>
+```
+
+الـ syntax بيختلف شوية حسب الـ firmware، فجرّبه على جهاز واحد الأول.
+
+### FortiGate
+
+```
+config system snmp sysinfo
+    set status enable
+end
+config system snmp user
+    edit "vtsmon"
+        set queries enable
+        set security-level auth-priv
+        set auth-proto sha256
+        set auth-pwd <AUTH-PASS>
+        set priv-proto aes256
+        set priv-pwd <PRIV-PASS>
+    next
+end
+config system interface
+    edit "<mgmt-interface>"
+        append allowaccess snmp ping
+    next
+end
+```
+
+في الأداة اختار Auth = SHA256 وPrivacy = AES256 للـ FortiGate.
+
+---
+
+## 4. الـ Incident وخطة الكابلات
+
+- **امتى بيتفتح:** لما سويتش أو راوتر أو فايروول ما يردش على 3 pings ورا بعض، ويكون هو السبب مش متعزل ورا جهاز تاني. ولو الجهاز في maintenance، مش بيتفتح.
+- **الخطة بتتحسب إزاي:**
+  - لكل بورت **Active** على الجهاز الواقع، الأداة بتدوّر على جهاز من نفس النوع في نفس الموقع عليه بورت **Backup** رايح لنفس الجهاز التاني. يعني نفس الـ "Backup of G1/0/x (not connected)" اللي في الـ port mapping.
+  - البورتات اللي مالهاش backup بتظهر تحت **No backup port**، ودي بتفضل واقعة لحد ما الجهاز يرجع.
+  - **Impact:** الأجهزة والـ hosts المعزولة دلوقتي، واللي هتفضل معزولة بعد تنفيذ الخطة.
+- **لما الجهاز يرجع:** الـ incident بيبقى **recovered** لوحده. الكابلات اللي اتنقلت ممكن تفضل على الـ backup ports، أو ترجع في maintenance window.
+- **مهم:** الخطة صحيحة بقد ما الـ port mapping صحيح. لو عدّلت الـ port mapping، اعمل **Resync** (الجزء 6).
+
+---
+
+## 5. الـ triggers
+
+| Problem | الـ Severity |
+|---|---|
+| Device down (3 pings فاشلين) | Disaster للراوترات والفايروولات والـ U-SW، وHigh للباقي |
+| بورت Active في الـ port mapping والـ link بتاعه down | High لو بين جهازين، وAverage لو host |
+| بورت Active بس shut | Warning |
+| بورت Spare عليه link | Info |
+| Latency، packet loss، CPU، memory، استهلاك البورت، errors | Warning / Average |
+| No SNMP data والجهاز بيرد ping | Warning |
+| الجهاز عمل restart | Warning |
+| FortiGate HA out of sync | High |
+| Host مش بيرد | Warning |
+
+الأرقام كلها بتتغيّر من **Settings → Triggers**.
+
+**الـ suppression:** لو راوتر موقع وقع، السويتش والـ hosts اللي وراه بيبقوا problems بس **suppressed**. بيظهروا رمادي ومش بيبعتوا alert، فبيوصلك alert واحد عن السبب الحقيقي. ده متحسوب من الـ topology نفسها.
+
+---
+
+## 6. تحديث الـ topology
+
+لما الـ port mapping يتعدّل:
+
+```bash
+pip install openpyxl
+python tools/build_topology.py <فولدر الـ port mapping> <IP_List.xlsx> topology/topology.json
+```
+
+وبعدين من **Settings → Reload topology**. الأجهزة والبورتات الجديدة بتتضاف، والـ IPs والـ SNMP اللي إنت حاططهم بيفضلوا زي ما هم. الفولدر `topology/` متركّب جوه الـ container، فمش محتاج build تاني.
+
+وحدّث الرسمة 3D من نفس الملفات:
+
+```bash
+python tools/3d/build_data.py <فولدر الـ port mapping> <IP_List.xlsx>
+```
+
+ده بيكتب `web3d/data/network-data.js`. لو شغال بـ Docker، اعمل `docker compose up -d --build`.
+
+**أماكن المواقع على الـ Map:** في `web3d/data/geo-sites.js`، كل موقع له `lat` و `lon`. الرادارات متحطوطة بالتقريب من كيلو القناة بتاعها، والمكاتب في المدينة الصح بس مش في المبنى بالظبط. علشان تظبط أي موقع: افتحه على Google Maps، كليك يمين على البرج أو المبنى، انسخ الرقمين وحطهم في الملف، وخلّي `exact: true`. وبعدين `docker compose up -d --build`. الخريطة نفسها (`web3d/data/geo-map.js`) بتتعمل بـ `tools/3d/build_geo.py` ومش محتاج تلمسها.
+
+---
+
+## 7. الـ Data والـ backup
+
+- الـ samples بتتحفظ **7 أيام**، والـ trends (min/avg/max كل ساعة) بتتحفظ **سنة**. الاتنين بيتغيّروا من Settings.
+- **الحجم:** حوالي 60 جهاز و1100 بورت و235 host. خلّي للـ database من 10 لـ 15 GB.
+- **Backup:**
+
+```bash
+docker compose exec db pg_dump -U vtsmon vtsmon | gzip > vtsmon-$(date +%F).sql.gz
+```
+
+---
+
+## 8. الأمان
+
+- كل الصفحات والـ API محتاجين login. فيه نوعين users: `admin` بيعدّل، و`viewer` بيشوف بس. الاتنين يقدروا يعلّموا الكابلات Moved.
+- الـ SNMP secrets متشفّرة في الـ database، ومش بترجع للـ browser.
+- الـ login بيتقفل 5 دقايق بعد 8 محاولات غلط.
+- **لو هتفتحه برّه الـ NOC:** حطه ورا reverse proxy بـ HTTPS (nginx مثلاً) وخلّي `COOKIE_SECURE=1`.
+
+---
+
+## 9. الـ limits
+
+- الـ link down بيبان على طول لو الجهاز بيبعت syslog أو traps (الجزء 10). من غيرهم بيبان في الـ SNMP poll الجاي، يعني خلال دقيقة.
+- لسه مفيش NetFlow، فالـ bottleneck بيقولك أنهي port هو اللي بيبعت الـ traffic، مش أنهي flow بالظبط.
+- Fanara مالهاش port mapping ولا IP في الـ IP List، فراوترها ظاهر على الرسمة بس مش متراقب لحد ما تحطله IP.
+
+---
+
+## 10. تحليل اللوجز والـ root cause بالـ AI
+
+صفحة **Analysis** بتجمّع كل حاجة بتحصل في الشبكة وتقولك السبب الحقيقي ودليله. الشغل على 3 طبقات:
+
+1. **التجميع:** الـ syslog والـ SNMP traps من كل الأجهزة والسيرفرات، والـ ping والـ SNMP، والـ tunnels والـ alarms من الـ vManage.
+2. **الـ correlation (من غير AI):** قواعد ثابتة بتستخدم الـ topology، وبتطلّع **finding** فيه:
+   - الـ root cause
+   - الدليل (سطور الـ log والقياسات)
+   - الـ impact
+   - تعمل إيه
+3. **الـ AI agent (موديل محلي):** بيقرا الـ finding، ويدوّر بنفسه في اللوجز والـ tunnels والـ paths عن طريق tools، ويأكد السبب أو يصححه، ويكتب الشرح بالعربي. وتقدر تسأله أي سؤال في تاب **Ask the network**. الموديل read-only ومفيش حاجة بتخرج برّه الشبكة.
+
+### الـ findings اللي بيطلّعها
+
+| النوع | بيعرفه إزاي |
+|---|---|
+| Device down | الجهاز مبيردش، والجيران عملوا log إن الـ link والـ OSPF والـ BFD ناحيته وقعوا في نفس اللحظة. وبيجيب آخر log بعته قبل ما يسكت (power أو temperature أو crash)، وأي config change حصل قبلها. |
+| Link down | الجهازين شغالين والـ link بينهم واقع، فالمشكلة في الكابل أو الـ SFP أو الـ port. بيقولك الـ cable label والـ KNC، ومين هيتعزل لو الـ link ده وقع. |
+| Link flapping / errors | الـ port وقع ورجع 3 مرات أو أكتر في 10 دقايق، أو فيه CRC errors مستمرة. |
+| Bottleneck | port فوق الـ threshold لـ 3 polls ورا بعض. بيقولك الـ traffic داخل منين (مثلاً port الـ Veeam)، والمواقع اللي بتعدّي عليه. |
+| SD-WAN transport | بيلاقي الـ site والـ color اللي مشتركين بين كل الـ tunnels اللي فيها loss أو latency، زي "mpls عند البلاح"، وبيربطها بالـ underlay port. |
+| Restart / Hardware | restart أو power أو fan أو temperature، ومعاهم السبب من الـ log. |
+| L2 loop | MAC flapping أو STP topology changes كتير في موقع واحد. |
+| Security | 10 login فاشلين أو أكتر من نفس الـ IP في 5 دقايق. |
+| Server | Veeam job فشل، ولو فيه مشكلة network على نفس الـ path بيقولك إنها غالباً السبب. وكمان service crash وdisk. |
+| Hosts | host مبيردش والـ switch port بتاعه up، يعني المشكلة في الـ host نفسه مش في الشبكة. |
+
+**في الـ demo:** من **Demo scenario** في صفحة Analysis تقدر تشغّل:
+- Veeam بيخنق الـ link
+- link بيـ flap
+- loss على mpls البلاح
+- backup فشل
+- loop
+
+ومن الـ 3D تقدر توقّع أي جهاز.
+
+### خلّي الأجهزة تبعت logs
+
+السيرفر بيستقبل **syslog على UDP/TCP 514** و**SNMP traps على UDP 162**. اسمح بيهم على الـ FortiGate من الأجهزة لسيرفر المراقبة. لازم الساعة تبقى مظبوطة بالـ NTP على كل حاجة.
+
+**Cisco IOS-XE (السويتشات):**
+```
+service timestamps log datetime msec localtime show-timezone
+logging source-interface Vlan99
+logging host <MONITOR-IP>
+logging trap informational
+snmp-server host <MONITOR-IP> version 2c <TRAP-COMMUNITY>
+snmp-server enable traps snmp linkdown linkup coldstart warmstart
+snmp-server enable traps envmon
+```
+
+**SD-WAN edges:** من الـ vManage، في **Logging feature template**: الـ Server هو `<MONITOR-IP>`، والـ VPN هو 500، والـ Source interface هو الـ interface اللي في VPN 500، والـ Priority هي informational.
+
+**Catalyst 1300:** `logging host <MONITOR-IP>`. الـ syntax بيختلف حسب الـ firmware، فجرّبه على جهاز واحد الأول.
+
+**FortiGate:**
+```
+config log syslogd setting
+    set status enable
+    set server "<MONITOR-IP>"
+    set mode udp
+    set port 514
+    set source-ip <FW-MGMT-IP>
+end
+config log syslogd filter
+    set severity information
+end
+```
+
+**Windows servers (ومعاهم الـ Veeam):** نزّل NXLog Community Edition على كل سيرفر، وده الـ `nxlog.conf`:
+```
+<Input eventlog>
+    Module im_msvistalog
+    Query <QueryList><Query Id="0"><Select Path="System">*[System[(Level&lt;=3)]]</Select>\
+<Select Path="Application">*[System[(Level&lt;=3)]]</Select>\
+<Select Path="Veeam Backup">*</Select>\
+<Select Path="Security">*[System[(EventID=4625 or EventID=4740)]]</Select></Query></QueryList>
+    Exec $Message = "EventID " + $EventID + " " + $Message;
+</Input>
+<Output monitor>
+    Module om_udp
+    Host <MONITOR-IP>
+    Port 514
+    Exec to_syslog_bsd();
+</Output>
+<Route r> Path eventlog => monitor </Route>
+```
+ولو عندك Veeam 12، تقدر بدل كده تبعت من الـ Veeam console: **Options → Event Forwarding → Syslog server**.
+
+**Linux (زي الـ NTP server):** حط `*.* @<MONITOR-IP>:514` في `/etc/rsyslog.d/90-monitor.conf`، وبعدين `systemctl restart rsyslog`.
+
+الجهاز بيتعرف من الـ **source IP** بتاعه، أو من الـ hostname لو الـ IP مش في الـ topology. فخلّي الـ logging source-interface هو نفس الـ management IP اللي في الـ IP List.
+
+> لو كل الـ logs في صفحة Logs ظاهرة جاية من IP واحد زي 172.x، يبقى الـ Docker بيعمل NAT. حط `"userland-proxy": false` في `/etc/docker/daemon.json` واعمل restart للـ docker.
+
+### الـ SD-WAN من الـ vManage
+
+1. اعمل user **read-only** على الـ vManage.
+2. من **Settings → SD-WAN (vManage API)** حط الـ URL (مثلاً `https://100.64.10.2`) والـ user، وفعّل الإعداد.
+
+السيستم هيقرا من الـ vManage الـ BFD sessions والـ app-route statistics (الـ loss والـ latency والـ jitter) والـ control connections والـ alarms كل دقيقتين. وأسامي الأجهزة في الـ vManage لازم تبقى زي الـ port mapping.
+
+### الموديل المحلي (AI)
+
+**السيرفر:** يُفضّل يكون سيرفر لوحده جوه الشبكة.
+
+| المتاح | الموديل | ملاحظات |
+|---|---|---|
+| GPU بـ 24 GB (L4 أو RTX 4500 Ada أو A10) | `qwen3:32b` أو `qwen3:30b-a3b` | الأحسن، والرد بياخد ثواني |
+| GPU بـ 16 GB | `qwen3:14b` | كويس جداً في الـ tool calling |
+| من غير GPU (16 vCPU و32 GB RAM) | `qwen3:8b` | بيشتغل، بس الرد بياخد دقيقة أو اتنين |
+
+أي موديل يدعم الـ tool calling على Ollama أو vLLM هيشتغل، والموديلات بتتحدّث بسرعة فاختار أحدث واحد وقت التركيب. ولو الموديل مبيدعمش tools، السيستم بيبعتله الـ overview بنفسه.
+
+**التركيب من غير إنترنت:**
+```bash
+# on a machine with internet
+docker pull ollama/ollama:latest
+docker run -d --name ol -v ollama-dl:/root/.ollama ollama/ollama
+docker exec ol ollama pull qwen3:14b
+docker run --rm -v ollama-dl:/data -v $PWD:/out alpine tar czf /out/ollama-models.tgz -C /data .
+docker save ollama/ollama:latest | gzip > ollama-image.tar.gz
+
+# on the monitor server (GPU: install the NVIDIA driver and NVIDIA Container Toolkit first)
+docker load < ollama-image.tar.gz
+docker volume create vtsmon_ollama
+docker run --rm -v vtsmon_ollama:/data -v $PWD:/in alpine tar xzf /in/ollama-models.tgz -C /data
+docker compose --profile ai up -d
+```
+
+بعد كده روح **Settings → AI assistant** وظبّط:
+- **URL:** `http://ollama:11434`
+- **Model:** `qwen3:14b`
+- **Answer in:** Egyptian Arabic
+
+ودوس **Test connection**. ولو الموديل على سيرفر تاني، حط الـ IP بتاعه بدل `ollama`.
+
+- **Auto analyze:** أي finding من الـ severity اللي تختارها أو أعلى بيتحلل لوحده، والتحليل بيبان في صفحة Analysis وفي الـ alert.
+- **Audit:** كل سؤال بيتسجّل في الـ audit log.
+
+---
+
+## الملفات
+
+```
+app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
+                logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
+web/            الواجهة 2D والصفحات، ومعاها analysis.js (Analysis وLogs)
+web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor
+topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
+tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel
+tests/          fake_agent.py: SNMP agent وهمي للتجربة
+```
