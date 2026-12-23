@@ -23,9 +23,12 @@ except ImportError:
 
 
 def _default_db_url():
+    """nettwin.db, unless this folder already holds the database of a build from before the rename."""
+    base = APP_DIR if FROZEN else "."
+    name = "vtsmon.db" if os.path.isfile(os.path.join(base, "vtsmon.db")) else "nettwin.db"
     if FROZEN:
-        return "sqlite+aiosqlite:///" + os.path.join(APP_DIR, "vtsmon.db").replace(os.sep, "/")
-    return "sqlite+aiosqlite:///./vtsmon.db"
+        return "sqlite+aiosqlite:///" + os.path.join(APP_DIR, name).replace(os.sep, "/")
+    return f"sqlite+aiosqlite:///./{name}"
 
 
 def _default_topology():

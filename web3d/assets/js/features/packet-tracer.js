@@ -1,1154 +1,122 @@
-/* Packet tracer: the path a packet really takes, worked out from the configuration */
+/* The simulated packet on the 3D chart: the path the packet simulator worked out, drawn over the
+   real sites and cables */
 "use strict";
 
-/* ------------------------------------------------------------------ packet tracer
-   The traffic-flow view walks a list of hops somebody wrote by hand. This one works the
-   path out the way a router does it: an address, a routing table, a longest-prefix match,
-   a next hop resolved on a Layer-2 segment, and the same thing again at the next device.
-   Every decision comes from the configuration the console holds (interfaces, addresses,
-   VRFs, statics, shut state, VLANs, trunks) plus the control plane the LLD describes
-   (OSPF between the DC edges and the firewalls, OMP between the SD-WAN edges). Each hop
-   says which of those decided it, so nothing here is a drawing of a path: change the
-   configuration in the console and the path moves, or stops where it now stops.
-
-   Provenance on every route, shown in the panel:
-     C  connected    the address on an interface in this VRF
-     S  static       ip route in this VRF (the LLD's statics, or one you typed)
-     O  OSPF         learned from a neighbour over an adjacency the LLD names
-     m  OMP          learned from another SD-WAN edge over the overlay
-     S* default      the underlay switch's only exit: the transport firewall
-   Addresses marked "from the /31" are the far end of a point-to-point link: a /31 has
-   exactly two addresses and the workbook gives one of them, so the other is arithmetic,
-   not a guess. The panel marks those, and any route it could not resolve, in the open. */
+/* ------------------------------------------------------------------ packet on the 3D chart
+   There is one forwarding engine (sim/engine.js) and this file does none of the forwarding: it
+   sends a PDU through that engine and turns the events into the hops the panel and the chart
+   show. So the chart, the simulator, the event list and the console can never disagree about a
+   path, and a change made in any of them moves the packet here too. */
 const PT = (() => {
-  const CLI_KINDS = new Set(["router", "usw", "asw", "fw"]);
+  const E = NetEngine;
   const isSw = (o) => o.kind === "asw" || o.kind === "usw";
   const isFw = (o) => o.kind === "fw";
-  const isRt = (o) => o.kind === "router";
-  /* a stack or an HA pair has one configuration, held by whichever member the console built
-     it on: work from that one, so both members read the same interfaces */
-  const own = (d) => (d && !d.cfg && d.twin && d.twin.cfg ? d.twin : d);
-
-  /* ---- IPv4 */
-  const ip2n = (s) => String(s || "").split(".").reduce((a, x) => a * 256 + (+x || 0), 0);
-  const n2ip = (n) => [24, 16, 8, 0].map((b) => Math.floor(n / 2 ** b) % 256).join(".");
-  const ipOk = (s) => /^\d{1,3}(\.\d{1,3}){3}$/.test(String(s || "")) && String(s).split(".").every((x) => +x < 256);
-  const maskOf = (l) => n2ip(l ? 2 ** 32 - 2 ** (32 - l) : 0);
-  const netOf = (ip, l) => {
-    const n = ip2n(ip);
-    return n2ip(n - (n % 2 ** (32 - l)));
-  };
-  const inNet = (ip, net, l) => ipOk(ip) && netOf(ip, l) === netOf(net, l);
-  const peer31 = (ip) => {
-    const n = ip2n(ip);
-    return n2ip(n % 2 ? n - 1 : n + 1);
-  };
-
-  /* ---- interface names, the same normalisation the console uses */
-  const IFT = [
-    ["GigabitEthernet", "G", "Gi"],
-    ["TenGigabitEthernet", "Te", "Te"],
-    ["Port-channel", "Po", "Po"],
-    ["Vlan", "Vlan", "Vl"],
-    ["Loopback", "Lo", "Lo"],
-  ];
-  const typeOf = (k) =>
-    IFT.find((t) => k.startsWith(t[1]) && /^\d/.test(k.slice(t[1].length))) || null;
-  const longName = (k) => {
-    const t = typeOf(k);
-    return t ? t[0] + k.slice(t[1].length) : k;
-  };
-  const ciscoKey = (s) => {
-    const m = /^([a-z-]+)\s*(\d[\d/.]*)$/i.exec(String(s).trim());
-    if (!m) return null;
-    const pre = m[1].toLowerCase(),
-      t = IFT.filter((x) => x[0].toLowerCase().startsWith(pre) || x[1].toLowerCase() === pre);
-    return t.length === 1 ? t[0][1] + m[2] : null;
-  };
-  const fwKey = (s) => {
-    const k = String(s).toLowerCase().replace(/\s+/g, "");
-    return /^[a-z][\w.-]*$/.test(k) ? k : null;
-  };
-  const ikey = (o, name) => (isFw(o) ? fwKey(name) : ciscoKey(name));
-
-  /* ---- VLAN lists on a trunk */
-  function parseVl(s) {
-    const out = new Set();
-    for (const part of String(s).split(",")) {
-      const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(part);
-      if (!m) continue;
-      const a = +m[1],
-        b = m[2] ? +m[2] : a;
-      for (let v = a; v <= Math.min(b, 4094); v++) if (v >= 1) out.add(v);
-    }
-    return out;
-  }
-  const allows = (i, v) => i.allowed == null || i.allowed === "all" || i.allowed.has(v);
-
-  /* ---- which device a port belongs to, and whether that port is up */
-  const linkOf = (m, p) => (p && p._link) || null;
-  function portUp(m, p) {
-    if (!p) return false;
-    if (p.st !== "Active" && p.st !== "Backup") return false;
-    const L = linkOf(m, p);
-    if (L && SIMX && SIMX.linkDown(L)) return false;
-    return true;
-  }
-  const ifaceOf = (m, portName) => {
-    const o = own(m);
-    return o && o.cfg ? o.cfg.ifs.get(ikey(o, portName)) : null;
-  };
-
-  /* ---- the Layer-3 view of one device: addresses, VRF/VDOM, and the port each sits on */
-  const model = new Map(); // device name -> {o, ifs: Map(key -> iface)}
-  function ifModel(d) {
-    const o = own(d);
-    if (!o || !o.name) return { o: o || {}, ifs: new Map() };
-    const n = o.name;
-    if (model.has(n)) return model.get(n);
-    const ifs = new Map();
-    if (!o.cfg) {
-      const empty = { o, ifs };
-      model.set(n, empty);
-      return empty;
-    }
-    for (const i of o.cfg.ifs.values()) {
-      const m = {
-        k: i.k,
-        ip: i.ip || null,
-        len: i.len || null,
-        vrf: i.vrf || null,
-        vdom: null,
-        shut: !!i.shut,
-        mode: i.mode || null,
-        vlan: i.vlan != null ? i.vlan : null,
-        allowed: i.allowed,
-        port: null,
-        tag: null,
-        svi: null,
-        src: "config",
-        i,
-      };
-      if (/^Vlan\d+$/.test(i.k)) {
-        m.svi = +i.k.slice(4);
-        m.tag = m.svi;
-      } else if (i.k.includes(".")) {
-        m.port = i.k.split(".")[0];
-        m.tag = +i.k.split(".")[1];
-      } else if (i.phys) m.port = i.k;
-      ifs.set(i.k, m);
-    }
-    /* a FortiGate holds its Layer-3 interfaces per VLAN on a physical port: the port mapping
-       says which VLANs each port carries (Port10 = 4,5 to the CE, Port3 = the server trunk) */
-    if (isFw(o))
-      for (const p of o.ports) {
-        const vs = typeof p.vlan === "number" ? [p.vlan] : /^[\d,\s-]+$/.test(String(p.vlan || "")) ? [...parseVl(String(p.vlan))] : [];
-        for (const v of vs) {
-          const k = "vlan" + v;
-          if (ifs.has(k)) {
-            ifs.get(k).port = ifs.get(k).port || p.p;
-            continue;
-          }
-          ifs.set(k, {
-            k,
-            ip: null,
-            len: null,
-            vrf: null,
-            vdom: null,
-            shut: false,
-            mode: null,
-            vlan: v,
-            allowed: null,
-            port: p.p,
-            tag: v,
-            svi: null,
-            src: "config",
-            i: null,
-            derived: true,
-          });
-        }
-      }
-    const rec = { o, ifs };
-    model.set(n, rec);
-    return rec;
-  }
-  const ifsOf = (d) => ifModel(d).ifs;
-  const addrsOf = (d) => [...ifsOf(d).values()].filter((i) => i.ip && !i.shut);
-  function l3OnPort(d, port, tag) {
-    const cand = [...ifsOf(d).values()].filter(
-      (i) => i.port === port && (i.ip || i.derived || i.tag != null || (isSw(d) && i.mode === "routed"))
-    );
-    if (!cand.length) return null;
-    const withIp = cand.filter((i) => i.ip);
-    if (withIp.length === 1 && !withIp[0].tag) return withIp[0];
-    const byTag = cand.find((i) => i.tag === tag);
-    if (byTag) return byTag;
-    return withIp.length === 1 ? withIp[0] : cand.find((i) => i.ip) || cand[0];
-  }
-
-  /* ---- a Layer-2 segment: everything one VLAN reaches, and the devices it crosses */
-  const segCache = new Map();
-  function switchPorts(o) {
-    const out = [];
-    for (const m of o.twin ? [o, o.twin] : [o]) for (const p of m.ports) out.push([m, p]);
-    return out;
-  }
-  /* a routed port is a Layer-3 boundary: it carries no VLAN, so the Layer-2 walk stops there */
-  const carries = (i, tag) =>
-    i && !i.shut && ((i.mode === "trunk" && allows(i, tag)) || (i.mode === "access" && i.vlan === tag));
-
-  /* walk the segment that starts at a port of a switch or at an interface of a router. The
-     walk follows the cables and the VLAN membership, and returns every Layer-3 interface it
-     touches plus the devices it crossed (which is what the packet is drawn along). */
-  function segment(startDev, startKey) {
-    const sd = own(startDev),
-      si = ifsOf(sd).get(startKey);
-    if (!si) return { att: [], path: [], vlan: null };
-    const key = sd.name + "|" + startKey + "|" + (si.tag ?? "");
-    if (segCache.has(key)) return segCache.get(key);
-    const att = [],
-      path = [],
-      seen = new Set(),
-      q = [];
-    const push = (d, port, tag) => {
-      const k = own(d).name + "|" + port + "|" + tag;
-      if (seen.has(k)) return;
-      seen.add(k);
-      q.push({ d: own(d), port, tag });
-    };
-    const addAtt = (d, i) => {
-      if (!i) return;
-      if (!att.some((x) => x.d === d && x.i === i)) att.push({ d, i });
-    };
-    /* an interface with no port (an SVI or a loopback): the segment is that switch's VLAN */
-    if (!si.port) {
-      if (si.svi == null) {
-        segCache.set(key, { att: [{ d: sd, i: si }], path: [], vlan: null });
-        return segCache.get(key);
-      }
-      addAtt(sd, si);
-      for (const [m, p] of switchPorts(sd)) {
-        const i2 = ifaceOf(m, p.p);
-        if (!i2 || i2.shut) continue;
-        if (i2.mode === "access" && i2.vlan === si.svi && portUp(m, p)) push(m, p.p, si.svi);
-        if (i2.mode === "trunk" && allows(i2, si.svi) && portUp(m, p)) push(m, p.p, si.svi);
-      }
-      segCache.set(key, { att, path, vlan: si.svi });
-      return segCache.get(key);
-    }
-    /* a switch port in access or trunk mode is not an address: only an SVI or a routed port
-       is, so the port the walk starts from is not added as one */
-    if (!(isSw(sd) && si.mode !== "routed")) addAtt(sd, si);
-    push(sd, si.port, si.tag);
-    while (q.length) {
-      const s = q.shift();
-      const p = s.d.ports.find((x) => x.p === s.port);
-      const L = p && p._link;
-      if (!L || !portUp(s.d, p)) continue;
-      const far = L.a === s.d || own(L.a) === s.d ? [L.b, L.pb] : [L.a, L.pa];
-      const d2 = own(far[0]),
-        p2 = far[1];
-      if (!d2 || !d2.cfg) continue;
-      path.push({ d: s.d, port: s.port, to: d2, toPort: p2 });
-      const i2 = ifaceOf(d2, p2);
-      if (!i2) continue;
-      const sw = isSw(d2) && i2.mode !== "routed";
-      if (!sw) {
-        /* a router or a firewall port: the VLAN sub-interface for this tag, or the only
-           address on the port when the port is not trunked */
-        const a = l3OnPort(d2, p2, s.tag);
-        if (a && !a.shut) addAtt(d2, a);
-        continue;
-      }
-      if (i2.shut) continue;
-      const tag = s.tag != null ? s.tag : i2.mode === "access" ? i2.vlan : null;
-      if (tag == null) continue;
-      if (i2.mode === "access" && i2.vlan !== tag) continue;
-      if (i2.mode === "trunk" && !allows(i2, tag)) continue;
-      const svi = ifsOf(d2).get("Vlan" + tag);
-      if (svi && !svi.shut) addAtt(d2, svi);
-      for (const [m, p3] of switchPorts(d2)) {
-        if (m === s.d && p3.p === s.port) continue;
-        const i3 = ifaceOf(m, p3.p);
-        if (!i3 || !carries(i3, tag) || !portUp(m, p3)) continue;
-        push(m, p3.p, tag);
-      }
-    }
-    const out = { att, path, vlan: si.tag };
-    segCache.set(key, out);
-    return out;
-  }
-
-  /* the broadcast domain of one VLAN inside a switch, entered from one of its ports: this is
-     what a host's frame does when it leaves its access port */
-  function vlanDomain(sw, vlan, skipPort) {
-    const att = [], path = [];
-    const s0 = own(sw);
-    const seen = new Set();
-    const q = [];
-    const push = (d, port, tag) => {
-      const k = own(d).name + "|" + port + "|" + tag;
-      if (seen.has(k)) return;
-      seen.add(k);
-      q.push({ d: own(d), port, tag });
-    };
-    const addAtt = (d, i) => {
-      if (i && !att.some((x) => x.d === d && x.i === i)) att.push({ d, i });
-    };
-    const svi = ifsOf(s0).get("Vlan" + vlan);
-    if (svi && !svi.shut) addAtt(s0, svi);
-    for (const [m, p] of switchPorts(s0)) {
-      if (m === s0 && p.p === skipPort) continue;
-      const i = ifaceOf(m, p.p);
-      if (!i || i.shut || !carries(i, vlan) || !portUp(m, p)) continue;
-      push(m, p.p, vlan);
-    }
-    while (q.length) {
-      const s = q.shift();
-      const p = s.d.ports.find((x) => x.p === s.port);
-      const L = p && p._link;
-      if (!L || !portUp(s.d, p)) continue;
-      const far = L.a === s.d || own(L.a) === s.d ? [L.b, L.pb] : [L.a, L.pa];
-      const d2 = own(far[0]), p2 = far[1];
-      if (!d2 || !d2.cfg) continue;
-      path.push({ d: s.d, port: s.port, to: d2, toPort: p2 });
-      const i2 = ifaceOf(d2, p2);
-      if (!i2) continue;
-      const sw2 = isSw(d2) && i2.mode !== "routed";
-      if (!sw2) {
-        const a = l3OnPort(d2, p2, s.tag);
-        if (a && !a.shut) addAtt(d2, a);
-        continue;
-      }
-      if (i2.shut) continue;
-      if (i2.mode === "access" && i2.vlan !== s.tag) continue;
-      if (i2.mode === "trunk" && !allows(i2, s.tag)) continue;
-      const s2 = ifsOf(d2).get("Vlan" + s.tag);
-      if (s2 && !s2.shut) addAtt(d2, s2);
-      for (const [m, p3] of switchPorts(d2)) {
-        if (m === s.d && p3.p === s.port) continue;
-        const i3 = ifaceOf(m, p3.p);
-        if (!i3 || !carries(i3, s.tag) || !portUp(m, p3)) continue;
-        push(m, p3.p, s.tag);
-      }
-    }
-    return { att, path, vlan };
-  }
-
-  /* ---- the far end of a point-to-point link, from the one address the workbook gives */
-  function deriveAddresses() {
-    const seenSeg = new Set();
-    for (const n in devs) {
-      const d = devs[n];
-      if (own(d) !== d || !d.cfg || !CLI_KINDS.has(d.kind)) continue;
-      for (const i of ifsOf(d).values()) {
-        if (!i.port && i.svi == null) continue;
-        const seg = segment(d, i.k);
-        const k = seg.att.map((x) => x.d.name + "|" + x.i.k).sort().join("~");
-        if (seenSeg.has(k)) continue;
-        seenSeg.add(k);
-        /* only a real point-to-point segment has a known far end: exactly two Layer-3
-           interfaces on it. Anything wider is a shared segment and gets no invented address. */
-        if (seg.att.length !== 2) continue;
-        /* both ends have to be on the same tag: an untagged router port and a tagged VLAN on
-           the same switch port are not one point-to-point link */
-        const tags = new Set(seg.att.map((x) => x.i.tag == null ? "-" : String(x.i.tag)));
-        if (tags.size !== 1) continue;
-        const known = seg.att.filter((x) => x.i.ip && (x.i.len === 31 || x.i.len === 30));
-        if (known.length !== 1) continue;
-        const src = known[0];
-        const open = seg.att.filter((x) => !x.i.ip);
-        const base = ip2n(netOf(src.i.ip, 30));
-        const usable =
-          src.i.len === 31
-            ? [peer31(src.i.ip)]
-            : [n2ip(base + 1), n2ip(base + 2)].filter((x) => x !== src.i.ip);
-        for (const a of open) {
-          if (!usable.length) break;
-          a.i.ip = usable.shift();
-          a.i.len = src.i.len;
-          a.i.src = "p2p";
-          a.i.learnedFrom = src.d.name + " " + src.i.k;
-        }
-      }
-    }
-  }
-
-  /* ---- VRF and VDOM: the same thing on two platforms, and the table each one keeps */
+  const own = (d) => NETMODEL.own(d);
+  const node = (d) => PKT.ensure().nodes.get(NETMODEL.nid(d));
+  const ipOk = E.ipOk;
+  const maskOf = E.maskOf;
+  const longName = (k) => String(k).replace(/^G(?=\d)/, "GigabitEthernet").replace(/^Te(?=\d)/, "TenGigabitEthernet").replace(/^Lo(?=\d)/, "Loopback");
+  const ifsOf = (d) => (node(d) || { ifs: new Map() }).ifs;
+  const vrfKey = (d, i) => i.vrf;
   const VRF_NAME = { 0: "VPN 0 · transport", 1: "VPN 1 · service", 500: "VPN 500 · management" };
-  const VDOM_VLAN = {}; // "site|vlan" -> vdom, filled from the LLD
-  function vdomOf(d, vlan) {
-    return VDOM_VLAN[(d && d.site ? d.site.key : "") + "|" + vlan] || null;
+  const vrfLabel = (d, k) => (!d ? "" : isFw(d) ? "VDOM " + k : isSw(d) ? "global table" : VRF_NAME[k] || "VRF " + k);
+  const startVrf = (d) => E.defaultVrf(node(d));
+  function otherVrfWithRoute(d, vrf, dst) {
+    const n = node(d);
+    if (!n || !ipOk(dst)) return null;
+    return [...n.rib.keys()].find((k) => k !== vrf && (PKT.net().lookup(n, k, dst) || {}).len) || null;
   }
-  const vrfKey = (d, i) => {
-    if (!i) return "0";
-    if (isFw(d)) return i.vdom || vdomOf(d, i.tag) || "?";
-    return i.vrf == null ? "0" : String(i.vrf);
-  };
-  const vrfLabel = (d, k) => {
-    if (isFw(d)) return k === "?" ? "VDOM not in the LLD" : "VDOM " + k;
-    return VRF_NAME[k] || "VRF " + k;
-  };
+  const devOf = (id) => devs[id] || null;
 
-  /* ---- the LLD, read for the things the workbook does not carry: which VDOM a VLAN is in,
-     which gateways the firewall holds, and the transport addresses of each edge */
-  function seedLld() {
-    for (const siteKey in LFW || {})
-      for (const block of LFW[siteKey]) {
-        const fw = Object.values(devs).find(
-          (d) => d.kind === "fw" && own(d) === d && d.site.key === siteKey && !d.ghost
-        );
-        if (!fw) continue;
-        for (const row of block[3] || []) {
-          /* the VLANs are named in the first cell, except where the first cell is a label
-             ("Server VLANs") and the numbers are in the second */
-          const first = String(row[0]).replace(/\([^)]*\)/g, " ");
-          const cell = /\d/.test(first) ? first : /vlan/i.test(first) ? String(row[1] || "") : "";
-          const vs = parseVl(cell.replace(/[^\d,-\s]/g, " "));
-          for (const v of vs) {
-            VDOM_VLAN[siteKey + "|" + v] = block[0].toUpperCase();
-            const vi = ifsOf(fw).get("vlan" + v);
-            if (vi) vi.vdom = block[0].toUpperCase();
-          }
-        }
-        /* a /31 the LLD gives to a firewall VLAN that the workbook leaves blank: the firewall
-           takes the high address, the underlay switch on the same VLAN the low one */
-        let cidr = null,
-          firstRow = null;
-        for (const r of block[3] || []) {
-          const m = /(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})/.exec(String(r[1] == null ? "" : r[1]));
-          if (m && !firstRow) firstRow = r;
-          if (m) {
-            cidr = m;
-            break;
-          }
-        }
-        if (!cidr) continue;
-        const vlanM = /VLAN\s+(\d+)/i.exec(String((firstRow && firstRow[0]) || ""));
-        if (!vlanM) continue;
-        const vlan = vlanM[1];
-        const fi = ifsOf(fw).get("vlan" + vlan);
-        if (fi && !fi.ip) {
-          fi.ip = peer31(cidr[1]);
-          fi.len = +cidr[2];
-          fi.src = "lld";
-          const usw = Object.values(devs).find((d) => d.kind === "usw" && own(d) === d && d.site.key === siteKey);
-          if (usw) {
-            const k = "Vlan" + vlan;
-            if (!ifsOf(usw).has(k))
-              ifsOf(usw).set(k, {
-                k, ip: cidr[1], len: +cidr[2], vrf: null, vdom: null, shut: false,
-                mode: null, vlan: +vlan, allowed: null, port: null, tag: +vlan, svi: +vlan,
-                src: "lld", i: null, derived: true,
-              });
-          }
-        }
-      }
-    /* the IP list's gateway column says who holds the gateway of each VLAN. At a DC that is
-       the firewall's service VDOM; at a site it is the CE, which already has it. */
-    const gwSeen = new Set();
-    for (const e of eps) {
-      const gw = e.rec && e.rec.gw;
-      if (!gw || !e.site || e.vlan == null || gwSeen.has(e.site.key + "|" + e.vlan)) continue;
-      gwSeen.add(e.site.key + "|" + e.vlan);
-      const holders = [];
-      for (const n in devs) {
-        const d = devs[n];
-        if (own(d) !== d || !d.cfg) continue;
-        for (const i of ifsOf(d).values()) if (i.ip === gw) holders.push([d, i]);
-      }
-      if (holders.length) continue;
-      const site = sites[e.site.key],
-        fw = site.devices.find((d) => d.kind === "fw" && own(d) === d && !d.ghost);
-      const mask = e.rec.mask ? e.rec.mask : "255.255.255.0";
-      const len = mask.split(".").reduce((a, x) => a * 256 + +x, 0).toString(2).split("1").length - 1;
-      if (fw) {
-        const k = "vlan" + e.vlan;
-        let i = ifsOf(fw).get(k);
-        const vd = vdomOf(fw, e.vlan);
-        if (!i)
-          ifsOf(fw).set(k, { k, ip: gw, len, vrf: null, vdom: vd, shut: false, mode: null, vlan: e.vlan, allowed: null, port: null, tag: e.vlan, svi: null, src: "iplist", i: null, derived: true });
-        else if (!i.ip) {
-          i.vdom = vd;
-          i.ip = gw;
-          i.len = len;
-          i.src = "iplist";
-        }
-      }
-    }
-  }
-
-  /* Where the cable path between a firewall VLAN and the edge sub-interface of the same VLAN is
-     not in the workbook, the LLD still says they are one segment (VLAN 8 to CE01 VPN 1). Pair
-     them by VLAN number: the far end of the /31 is arithmetic, not a guess. */
-  function pairFirewallVlans() {
-    for (const n in devs) {
-      const d = devs[n];
-      if (!isFw(d) || own(d) !== d || !d.cfg) continue;
-      for (const i of ifsOf(d).values()) {
-        if (i.ip || i.tag == null) continue;
-        for (const other of Object.values(devs)) {
-          if (other.kind !== "router" || own(other) !== other || !other.cfg || other.site.key !== d.site.key) continue;
-          for (const o of ifsOf(other).values()) {
-            if (!o.ip || o.len !== 31 || o.tag !== i.tag) continue;
-            i.ip = peer31(o.ip);
-            i.len = 31;
-            i.src = "p2p";
-            i.learnedFrom = other.name + " " + o.k;
-            break;
-          }
-          if (i.ip) break;
-        }
-      }
-    }
-  }
-
-  /* ---- routing tables: connected, static, then the two control planes the LLD names */
-  const tables = new Map(); // devName -> Map(vrfKey -> [route])
-  const AD = { C: 0, L: 0, S: 1, S_star: 1, O: 110, m: 251 };
-  function put(tab, d, k, r) {
-    let t = tab.get(d.name);
-    if (!t) tab.set(d.name, (t = new Map()));
-    let l = t.get(k);
-    if (!l) t.set(k, (l = []));
-    l.push(r);
-    return l;
-  }
-  const connected = (d, i) => {
-    if (!i.ip || i.len == null) return null;
-    return {
-      net: netOf(i.ip, i.len),
-      len: i.len,
-      code: "C",
-      src: "config",
-      iface: i.k,
-      via: null,
-      ad: AD.C,
-    };
-  };
-  function buildTables() {
-    tables.clear();
-    for (const n in devs) {
-      const d = devs[n];
-      if (own(d) !== d || !d.cfg || !CLI_KINDS.has(d.kind)) continue;
-      ifModel(d);
-    }
-    deriveAddresses();
-    seedLld();
-    pairFirewallVlans();
-    for (const n in devs) {
-      const d = devs[n];
-      if (own(d) !== d || !d.cfg || !CLI_KINDS.has(d.kind)) continue;
-      for (const i of ifsOf(d).values()) {
-        const c = connected(d, i);
-        if (c) put(tables, d, vrfKey(d, i), c);
-      }
-      for (const r of d.cfg.routes) {
-        const k = isFw(d) ? "?" : String(r.vrf || "0");
-        put(tables, d, k, {
-          net: r.net,
-          len: r.len,
-          via: r.via,
-          code: "S",
-          src: r.user ? "typed in the console" : "lld",
-          ad: AD.S,
-        });
-      }
-    }
-    seedOspf();
-    seedOmp();
-    seedServiceRedistribution();
-    for (const [, t] of tables)
-      for (const [, l] of t) l.sort((a, b) => b.len - a.len || a.ad - b.ad);
-  }
-
-  /* OSPF: an adjacency exists where two Layer-3 interfaces of the same protocol meet on one
-     segment. The LLD names two: OSPF 1 area 0 on the DC underlay (the underlay switches and
-     the firewalls' transport VDOM), and OSPF 1 in VPN 1 between each DC edge and the
-     firewall's service VDOM. Each side learns the other's connected prefixes. */
-  function seedOspf() {
-    const done = new Set();
-    for (const n in devs) {
-      const d = devs[n];
-      if (own(d) !== d || !d.cfg || !CLI_KINDS.has(d.kind)) continue;
-      for (const i of ifsOf(d).values()) {
-        if (!i.ip || (!i.port && i.svi == null)) continue;
-        const seg = segment(d, i.k);
-        const peers = seg.att.filter((x) => x.i !== i && x.i.ip && x.d !== d);
-        for (const p of peers) {
-          const dom = ospfDomain(d, i, p.d, p.i);
-          if (!dom) continue;
-          const id = [d.name, i.k, p.d.name, p.i.k].sort().join("|");
-          if (done.has(id)) continue;
-          done.add(id);
-          learnConnected(d, vrfKey(d, i), p.d, p.i, vrfKey(p.d, p.i), dom);
-          learnConnected(p.d, vrfKey(p.d, p.i), d, i, vrfKey(d, i), dom);
-        }
-      }
-    }
-  }
-  /* which OSPF domain, if any, joins these two interfaces */
-  function ospfDomain(a, ia, b, ib) {
-    const sw = (x, i) => isSw(x) && !isFw(x);
-    const usw = (x) => x.kind === "usw";
-    const fwT = (x, i) => isFw(x) && vrfKey(x, i) === "TRANSPORT";
-    const fwS = (x, i) => isFw(x) && vrfKey(x, i) === "SERVICE";
-    if ((usw(a) || fwT(a, ia)) && (usw(b) || fwT(b, ib))) return "OSPF 1 area 0 · underlay";
-    if (isRt(a) && vrfKey(a, ia) === "1" && fwS(b, ib)) return "OSPF 1 · VPN 1";
-    if (isRt(b) && vrfKey(b, ib) === "1" && fwS(a, ia)) return "OSPF 1 · VPN 1";
-    if (isRt(a) && vrfKey(a, ia) === "500" && usw(b)) return "OSPF 500 · management";
-    if (isRt(b) && vrfKey(b, ib) === "500" && usw(a)) return "OSPF 500 · management";
-    return null;
-  }
-  /* every prefix a device holds in a VRF, as the neighbour would hear it */
-  function learnConnected(dst, dstKey, from, fromIf, fromKey, dom) {
-    const t = tables.get(from.name);
-    if (!t) return;
-    const src = t.get(fromKey) || [];
-    for (const r of src) {
-      if (r.code !== "C") continue;
-      put(tables, dst, dstKey, {
-        net: r.net,
-        len: r.len,
-        via: fromIf.ip || null,
-        code: "O",
-        src: dom,
-        peer: from.name,
-        iface: r.iface,
-        ad: AD.O,
-      });
-    }
-  }
-
-  /* OMP: every SD-WAN edge advertises what it holds in VPN 1 (and VPN 500) to every other
-     edge; the next hop is the far edge's system IP and the tunnel lands on its transport
-     address. This is what makes a site's users reach a DC server without a static route. */
-  function seedOmp() {
-    const ces = Object.values(devs).filter(
-      (d) =>
-        d.kind === "router" && own(d) === d && d.cfg && !d.ghost &&
-        (LSITE[d.site.key] || LDC[d.name]) && !/FW/.test(d.name)
-    );
-    for (const src of ces) {
-      const sys = systemIpOf(src);
-      if (!sys) continue;
-      const t = tables.get(src.name);
-      if (!t) continue;
-      for (const kv of ["1", "500"]) {
-        const mine = (t.get(kv) || []).filter((r) => r.code === "C" || r.code === "O" || (r.code === "S" && r.len > 0));
-        for (const dst of ces) {
-          if (dst === src || dst.site.key === src.site.key) continue;
-          for (const r of mine)
-            put(tables, dst, kv, {
-              net: r.net,
-              len: r.len,
-              via: sys,
-              tloc: tlocOf(src)[0],
-              tlocs: tlocOf(src),
-              code: "m",
-              src: "OMP from " + src.name,
-              peer: src.name,
-              ad: AD.m,
-            });
-        }
-      }
-    }
-  }
-  /* the address the tunnel is built to: the DC edges sit behind the transport firewall, a
-     site edge sits on its own mpls /31 */
-  /* the service-side firewall is the gateway for the servers, and it only knows what OSPF hands
-     it. In the design the edge redistributes the overlay into OSPF, so the firewall learns the
-     far sites' prefixes through the edge. Without this a server-to-server trace stops at its own
-     gateway, which is exactly what it should not do. */
-  function seedServiceRedistribution() {
-    for (const ce of Object.values(devs)) {
-      if (ce.kind !== "router" || own(ce) !== ce || !ce.cfg) continue;
-      const t = tables.get(ce.name);
-      if (!t) continue;
-      const mine = (t.get("1") || []).filter((r) => r.code === "m" || r.code === "S");
-      if (!mine.length) continue;
-      for (const i of ifsOf(ce).values()) {
-        if (!i.ip || vrfKey(ce, i) !== "1") continue;
-        const seg = segment(ce, i.k);
-        for (const a of seg.att) {
-          if (a.d === ce || !isFw(a.d)) continue;
-          const kv = vrfKey(a.d, a.i);
-          for (const r of mine)
-            put(tables, a.d, kv, {
-              net: r.net,
-              len: r.len,
-              via: i.ip,
-              code: "O",
-              src: "OSPF 1 · redistributed from the overlay at " + ce.name,
-              peer: ce.name,
-              ad: AD.O,
-            });
-        }
-      }
-    }
-    for (const [, t] of tables) for (const [, l] of t) l.sort((a, b) => b.len - a.len || a.ad - b.ad);
-  }
-
-  function tlocOf(ce) {
-    const k = ce.site.key;
-    const one = (x) => String(x || "").replace(/\/\d+$/, "");
-    if (DCP[k]) return DCV[k].map(one);
-    const L = LSITE[k];
-    return L ? [one(L.mpls), one(L.p1)] : [ce.ip];
-  }
-  /* the SD-WAN system IP is the loopback the edge advertises in VPN 1 */
-  function systemIpOf(ce) {
-    const lo = [...ifsOf(ce).values()].find((i) => i.ip && i.len === 32 && vrfKey(ce, i) === "1");
-    return lo ? lo.ip : null;
-  }
-
-  /* ---- is an interface really up: the port has a live cable, or the VLAN has a live port */
-  function ifUp(d, key) {
-    const i = ifsOf(d).get(key);
-    if (!i || i.shut) return false;
-    if (i.port) {
-      const p = d.ports.find((x) => x.p === i.port) || (d.twin && d.twin.ports.find((x) => x.p === i.port));
-      if (p && !portUp(d.ports.includes(p) ? d : d.twin, p)) return false;
-      if (i.k.includes(".")) return ifUp(d, i.k.split(".")[0]) || !d.cfg.ifs.get(i.k.split(".")[0]);
-      return true;
-    }
-    if (i.svi != null) {
-      const s = own(d);
-      return (s.twin ? [s, s.twin] : [s]).some((m) =>
-        m.ports.some((p) => {
-          const x = ifaceOf(m, p.p);
-          return x && x.mode === "access" && x.vlan === i.svi && !x.shut && portUp(m, p);
-        })
-      );
-    }
-    return true;
-  }
-
-  /* ---- the routing table lookup: longest prefix, then the lowest administrative distance */
-  function lookup(d, kv, ip) {
-    const t = tables.get(d.name);
-    const l = t && t.get(kv);
-    if (!l) return null;
-    let best = null;
-    for (const r of l) {
-      if (!inNet(ip, r.net, r.len)) continue;
-      if (r.code === "C" && r.iface && !ifUp(d, r.iface)) continue;
-      if (!best || r.len > best.len || (r.len === best.len && r.ad < best.ad)) best = r;
-    }
-    return best;
-  }
-  /* who answers for this address on the segment behind an interface */
-  function onLink(d, ifaceKey, ip, depth) {
-    let seg = segment(d, ifaceKey);
-    let hit = seg.att.find((x) => x.i.ip === ip);
-    if (hit) return { dev: hit.d, iface: hit.i, seg };
-    /* a route can name an interface the LLD gave an address to but the port mapping does not
-       cable (the management /29 is written that way): look for the address on the device's
-       other segments before calling it unreachable */
-    for (const i of ifsOf(d).values()) {
-      if (i.k === ifaceKey || !i.ip) continue;
-      const s2 = segment(d, i.k);
-      const h2 = s2.att.find((x) => x.i.ip === ip);
-      if (h2) return { dev: h2.d, iface: h2.i, seg: s2 };
-    }
-    /* a host is not a router: it is answered by the switch it hangs off, so the test is that
-       the switch is on this segment and the port still carries the VLAN */
-    const host = eps.find((e) => e.ip === ip);
-    if (host) {
-      const names = new Set([own(d).name]);
-      for (const s of seg.path) {
-        names.add(s.d.name);
-        names.add(s.to.name);
-      }
-      for (const c of host.conns) {
-        if (c.port.st !== "Active" || !portUp(c.dev, c.port)) continue;
-        const si = ifaceOf(own(c.dev), c.port.p);
-        if (!names.has(own(c.dev).name)) continue;
-        if (seg.vlan != null && si && si.mode === "access" && si.vlan !== seg.vlan) continue;
-        return { host, seg, via: c };
-      }
-    }
-    return { seg };
-  }
-
-  /* ---- the walk itself */
-  const MAXHOPS = 40;
-  let OPEN_FW = false;
+  /* one PDU through the engine, as the list of decisions made on the way there */
   function trace(opts) {
-    buildTables();
+    const net = PKT.ensure();
     const dst = String(opts.dst || "").trim();
-    const ctx = opts._ctx || { hops: [], depth: 0, ttl: 64 };
-    ctx.openFw = !!opts.openFw;
-    if (!opts._ctx) OPEN_FW = ctx.openFw;
-    const PH = opts.phase || "inner";
     if (!ipOk(dst)) return { ok: false, hops: [], why: "That is not an IPv4 address." };
-    let cur;
-    if (opts.from && opts.from.kind === "host") {
-      const e = opts.from.ep;
-      ctx.hops.push({ kind: "host", dev: null, name: e.name, ip: e.ip, phase: PH, note: "the packet starts here" });
-      if (e.ip === dst) return { ok: true, hops: ctx.hops, why: "Source and destination are the same address." };
-      const c = e.conns.find((c) => c.port.st === "Active" && portUp(c.dev, c.port));
-      if (!c) return { ok: false, hops: ctx.hops, why: e.name + " has no live port in the port mapping." };
-      const sw = own(c.dev),
-        si = ifaceOf(sw, c.port.p);
-      const vlan = e.vlan != null ? e.vlan : si && si.vlan;
-      const dom = vlanDomain(sw, vlan, c.port.p);
-      const gw = (e.rec && e.rec.gw) || null;
-      const gwAtt = dom.att.find((x) => x.i.ip === gw) || dom.att.find((x) => x.i.ip);
-      ctx.hops.push({
-        kind: "l2",
-        dev: sw,
-        name: sw.name,
-        phase: PH,
-        inIf: c.port.p,
-        note: e.name + " sends to its gateway" + (gw ? " " + gw : "") + ", so the frame enters VLAN " + vlan,
-        l2: dom.path,
-        vlan,
-      });
-      if (!gwAtt) return { ok: false, hops: ctx.hops, why: "Nothing in VLAN " + vlan + " at " + sw.site.title + " holds the gateway, so the packet has nowhere to go." };
-      cur = { dev: gwAtt.d, iface: gwAtt.i, vrf: vrfKey(gwAtt.d, gwAtt.i), phase: PH };
-      if (dst === gwAtt.i.ip && !lookup(gwAtt.d, cur.vrf, dst)) {
-        ctx.hops.push(hopFor(gwAtt.d, gwAtt.i, null, null, dst, ctx, "This is the gateway's own address: the trace ends here."));
-        return { ok: true, hops: ctx.hops, why: "" };
-      }
-    } else {
-      const d = own(opts.from.dev);
-      if (!d || !d.cfg) return { ok: false, hops: [], why: "That device has no configuration model." };
-      cur = { dev: d, iface: null, vrf: opts.vrf || startVrf(d), phase: PH };
-      if (d.ip === dst) return { ok: true, hops: [{ kind: "end", dev: d, name: d.name, phase: PH, note: "source and destination are this device" }], why: "" };
-    }
-    const seen = new Set();
-    for (let n = 0; n < MAXHOPS; n++) {
-      const d = cur.dev;
-      if (!d || !d.cfg) break;
-      const st = d.name + "|" + cur.vrf + "|" + dst;
-      if (seen.has(st)) {
-        ctx.hops.push({ kind: "drop", dev: d, name: d.name, phase: cur.phase, note: "routing loop: this device already saw the same packet" });
-        return { ok: false, hops: ctx.hops, why: "The configuration sends the packet in a loop." };
-      }
-      seen.add(st);
-      /* the destination is this device */
-      if (cur.iface && cur.iface.ip === dst) {
-        ctx.hops.push(hopFor(d, cur.iface, null, null, dst, cur, "the destination address is on this device: the packet is delivered"));
-        return { ok: true, hops: ctx.hops, why: "" };
-      }
-      let route = lookup(d, cur.vrf, dst);
-      if (!route && ctx.openFw && isFw(d)) route = assumeRoute(d, cur, dst);
-      if (!route) {
-        const alt = otherVrfWithRoute(d, cur.vrf, dst);
-        ctx.hops.push({
-          kind: "drop",
-          dev: d,
-          name: d.name,
-          phase: cur.phase,
-          inIf: cur.iface ? cur.iface.k : null,
-          inVrf: cur.vrf,
-          note:
-            "no route to " + dst + " in " + vrfLabel(d, cur.vrf) + ": the packet is dropped here" +
-            (alt ? ". This device does have a route to it in " + vrfLabel(d, alt) + " — start the trace from that table instead." : ""),
-        });
-        return {
-          ok: false,
-          hops: ctx.hops,
-          why:
-            d.name + " has no route to " + dst + " in " + vrfLabel(d, cur.vrf) + "." +
-            (alt ? " It does in " + vrfLabel(d, alt) + "." : ""),
-          altVrf: alt || null,
-        };
-      }
-      if (route.code === "m") {
-        const r = tunnel(d, cur, route, dst, ctx);
-        if (!r.ok) return r;
-        cur = r.cur;
+    const src = opts.from.kind === "host" ? opts.from.ep.id : NETMODEL.nid(opts.from.dev);
+    if (!net.nodes.get(src)) return { ok: false, hops: [], why: "That device is not in the design data." };
+    const run = new E.Run(net);
+    const f = run.send({ src, dst, vrf: opts.from.kind === "host" ? undefined : opts.vrf || startVrf(opts.from.dev), app: opts.app || "PING", dport: opts.dport, ttl: opts.ttl });
+    run.drain();
+    const evs = run.events.filter((e) => e.type !== "ARP" && !e.flood);
+    const hops = [];
+    const cab = (e) => {
+      const o = e.outs[0],
+        c = o && net.cables.get(o.cable);
+      if (!c) return [];
+      const fwd = c.a[0] === e.at && c.a[1] === o.port;
+      const a = devs[fwd ? c.da : c.db],
+        b = devs[fwd ? c.db : c.da];
+      return a && b ? [{ d: a, port: o.port, to: b, toPort: o.toPort }] : [];
+    };
+    /* the member of a stack the frame came in on, so the envelope stands on the right box */
+    const at = (e) => {
+      const n = net.nodes.get(e.at),
+        p = n && e.inPort && n.ports.get(e.inPort);
+      return devOf((p && p.member) || e.at);
+    };
+    for (const e of evs) {
+      const n = net.nodes.get(e.at),
+        d = at(e);
+      const outer = !!(e.fin && e.fin.ip && e.fin.ip.esp && !e.decap);
+      const phase = outer ? "outer" : "inner";
+      const says = e.in.concat(e.out).filter((x) => x[0] > 1).map((x) => x[1]);
+      if (n.kind === "host" && !d) {
+        hops.push({ kind: "host", dev: null, name: n.ep.name, ip: E.ipOk(dst) && e.st === "accept" ? dst : [...n.ifs.values()].map((i) => i.ip)[0], phase, endHost: n.ep, note: e.st === "origin" ? "the packet starts here" : e.st === "accept" ? "the destination host: the packet arrives here" : e.why });
+        if (e.st === "accept" || e.st === "drop") break;
         continue;
       }
-      const via = route.via;
-      let egressKey = route.iface,
-        target = null,
-        hop;
-      if (route.code === "C") {
-        /* the address is on this device itself: the packet has arrived */
-        const mine = [...ifsOf(d).values()].find((i) => i.ip === dst && !i.shut);
-        if (mine) {
-          ctx.hops.push(hopFor(d, cur.iface, route, mine.k, dst, cur, "this is the device's own address: the packet is delivered"));
-          return { ok: true, hops: ctx.hops, why: "" };
-        }
-        const t = onLink(d, route.iface, dst, ctx.depth);
-        if (t.dev) target = { dev: t.dev, iface: t.iface };
-        else if (t.host) {
-          hop = hopFor(d, cur.iface, route, route.iface, dst, cur, "connected: the packet leaves here towards the host");
-          hop.l2 = t.seg.path;
-          hop.endHost = t.host;
-          ctx.hops.push(hop);
-          /* the host is not a router: its switch is the last device on the path, and the host
-             itself is the last row, so the chain ends firewall -> switch -> host */
-          const farSw = t.via ? own(t.via.dev) : null;
-          if (farSw && farSw !== d) {
-            ctx.hops.push({
-              kind: "l2",
-              dev: farSw,
-              name: farSw.name,
-              phase: cur.phase,
-              inIf: t.via.port.p,
-              vlan: t.seg.vlan,
-              note: "the frame crosses this switch and goes out the port the host sits on",
-            });
-          }
-          ctx.hops.push({
-            kind: "host",
-            dev: null,
-            name: t.host.name,
-            ip: t.host.ip,
-            phase: cur.phase,
-            endHost: t.host,
-            keep: true,
-            note: "the destination host: the packet arrives here",
-          });
-          return { ok: true, hops: ctx.hops, why: "" };
-        } else {
-          ctx.hops.push(
-            hopFor(d, cur.iface, route, route.iface, dst, cur,
-              "connected, but nothing in the design answers for " + dst + " on that segment")
-          );
-          return { ok: false, hops: ctx.hops, why: "Nothing on the segment behind " + route.iface + " answers for " + dst + "." };
-        }
-      } else if (route.code === "A") {
-        /* an assumed route already names the interface it leaves by */
-        egressKey = route.iface;
-        const t = onLink(d, egressKey, via, ctx.depth);
-        if (!t.dev) {
-          ctx.hops.push(hopFor(d, cur.iface, route, egressKey, dst, cur, "assumed route, but no device answers for " + via + " on that segment"));
-          return { ok: false, hops: ctx.hops, why: "The assumed route at " + d.name + " has no neighbour answering for " + via + "." };
-        }
-        target = { dev: t.dev, iface: t.iface };
-        hop = hopFor(d, cur.iface, route, egressKey, dst, cur, "");
-        hop.l2 = t.seg.path;
-      } else {
-        /* a next hop: it has to be reachable on a connected segment of the same VRF */
-        const c = lookup(d, cur.vrf, via);
-        if (!c) {
-          ctx.hops.push(hopFor(d, cur.iface, route, null, dst, cur, "the next hop " + via + " is not reachable from any interface in this VRF"));
-          return { ok: false, hops: ctx.hops, why: "The next hop " + via + " is not on any connected segment of " + d.name + " in " + vrfLabel(d, cur.vrf) + "." };
-        }
-        if (c.code === "m") {
-          const r = tunnel(d, cur, c, via, ctx);
-          if (!r.ok) return r;
-          cur = r.cur;
-          continue;
-        }
-        egressKey = c.code === "C" ? c.iface : c.iface;
-        const t = onLink(d, egressKey, via, ctx.depth);
-        if (!t.dev) {
-          ctx.hops.push(hopFor(d, cur.iface, route, egressKey, dst, cur, "the next hop " + via + " is on that segment but no device holds it"));
-          return { ok: false, hops: ctx.hops, why: "No device holds the next hop " + via + " on the segment behind " + egressKey + "." };
-        }
-        target = { dev: t.dev, iface: t.iface };
-        hop = hopFor(d, cur.iface, route, egressKey, dst, cur, "");
-        hop.l2 = t.seg.path;
-      }
-      if (!hop) hop = hopFor(d, cur.iface, route, egressKey, dst, cur, "");
-      ctx.hops.push(hop);
-      if (!target) return { ok: false, hops: ctx.hops, why: "The path stops at " + d.name + "." };
-      if (--ctx.ttl <= 0) {
-        ctx.hops.push({ kind: "drop", dev: target.dev, name: target.dev.name, phase: cur.phase, note: "TTL reached 0" });
-        return { ok: false, hops: ctx.hops, why: "TTL expired." };
-      }
-      cur = { dev: target.dev, iface: target.iface, vrf: vrfKey(target.dev, target.iface), phase: cur.phase };
-    }
-    return { ok: false, hops: ctx.hops, why: "The walk did not finish within " + MAXHOPS + " devices." };
-  }
-
-  /* "firewall open": when the firewall has no route, find the exit that would carry the packet
-     if one existed. First another virtual domain on the same box that already has a route;
-     then an interface whose neighbour on the far side of the cable does have one. The hop is
-     marked assumed either way, so it can never be mistaken for a configured route. */
-  function assumeRoute(d, cur, dst) {
-    const t = tables.get(d.name);
-    if (t)
-      for (const k of t.keys()) {
-        if (k === cur.vrf) continue;
-        const r = lookup(d, k, dst);
-        if (r && r.iface && onLink(d, r.iface, r.via, 0).dev)
-          return {
-            net: r.net,
-            len: r.len,
-            code: "A",
-            src: "assumed",
-            iface: r.iface,
-            via: r.via,
-            ad: 999,
-            assumed: "route",
-            assumedWhy: "no route to " + dst + " in VDOM " + cur.vrf + "; VDOM " + k + " has one, so the packet is assumed to be routed between them",
-            viaVdom: k,
-          };
-      }
-    for (const i of ifsOf(d).values()) {
-      if (!i.ip || i.shut) continue;
-      const seg = segment(d, i.k);
-      for (const a of seg.att) {
-        if (a.d === d) continue;
-        const r2 = lookup(a.d, vrfKey(a.d, a.i), dst);
-        if (!r2) continue;
-        return {
-          net: "0.0.0.0",
-          len: 0,
-          code: "A",
-          src: "assumed",
-          iface: i.k,
-          via: a.i.ip,
-          ad: 999,
-          assumed: "route",
-          assumedWhy:
-            "no route to " + dst + " in VDOM " + cur.vrf + "; assumed a default route out of this firewall towards " + a.d.name + ", which does have one",
-        };
-      }
-    }
-    return null;
-  }
-  /* another table on the same device that would have carried this address: the usual reason a
-     trace from a router stops is that it started in the transport table instead of the service one */
-  function otherVrfWithRoute(d, vrf, dst) {
-    const t = tables.get(d.name);
-    if (!t) return null;
-    for (const k of t.keys()) {
-      if (k === vrf) continue;
-      const r = lookup(d, k, dst);
-      if (r) return k;
-    }
-    return null;
-  }
-  function startVrf(d) {
-    const ks = new Set([...ifsOf(d).values()].filter((i) => i.ip).map((i) => vrfKey(d, i)));
-    if (ks.has("1")) return "1";
-    if (ks.has("500")) return "500";
-    return "0";
-  }
-
-  /* one device's decision, with everything the panel needs to explain it */
-  function hopFor(d, inI, route, outKey, dst, cur, note) {
-    const out = outKey ? ifsOf(d).get(outKey) : null;
-    const h = {
-      kind: "l3",
-      dev: d,
-      name: d.name,
-      phase: cur.phase,
-      inIf: inI ? inI.k : null,
-      inIp: inI ? inI.ip : null,
-      inVrf: cur.vrf,
-      inVdom: isFw(d) ? cur.vrf : null,
-      route,
-      outIf: outKey,
-      outIp: out ? out.ip : null,
-      outVdom: isFw(d) && out ? vrfKey(d, out) : null,
-      nextHop: route && route.via ? route.via : dst,
-      note,
-    };
-    if (isFw(d) && h.inVdom && h.outVdom && h.inVdom !== h.outVdom)
-      h.policy = h.inVdom + " → " + h.outVdom;
-    if (isFw(d) && d.twin) h.ha = { peer: d.twin.name, role: d.primary ? "active" : "standby" };
-    if (route && route.assumed) h.assumed = { kind: route.assumed, why: route.assumedWhy };
-    else if (h.policy && OPEN_FW)
-      h.assumed = { kind: "policy", why: "the " + h.policy + " policy is assumed to permit this traffic" };
-    return h;
-  }
-
-  /* the overlay: encapsulate, walk the underlay, decapsulate, carry on inside */
-  function tunnel(d, cur, route, dst, ctx) {
-    const h = hopFor(d, cur.iface, route, null, dst, cur, "");
-    h.kind = "tunnel";
-    h.tloc = route.tloc;
-    h.note = "VRF " + cur.vrf + " route learned over OMP: encapsulate into the IPsec tunnel to " + (route.tloc || "the far edge");
-    ctx.hops.push(h);
-    if (ctx.depth > 3) return { ok: false, hops: ctx.hops, why: "Tunnel recursion too deep." };
-    /* the tunnel needs a transport uplink. If every default route in VPN 0 sits on a shut
-       interface there is no tunnel at all, and that is a real break, not missing data. */
-    const t0 = tables.get(d.name);
-    const upDefault = (r) => {
-      if (r.iface) return ifUp(d, r.iface);
-      const c = lookup(d, "0", r.via);
-      return !!(c && c.iface && ifUp(d, c.iface));
-    };
-    const defaults = ((t0 && t0.get("0")) || []).filter((r) => r.len === 0 && upDefault(r));
-    if (!defaults.length) {
-      ctx.hops.push({
-        kind: "drop",
-        dev: d,
-        name: d.name,
-        phase: cur.phase,
-        inIf: cur.iface ? cur.iface.k : null,
-        inVrf: cur.vrf,
-        note: "the overlay route needs a tunnel, and no transport uplink in VPN 0 is up: the packet is dropped here",
-      });
-      return { ok: false, hops: ctx.hops, why: d.name + " has no working transport uplink, so the tunnel cannot be built." };
-    }
-    const cands = (route.tlocs && route.tlocs.length ? route.tlocs : [route.tloc]).filter(Boolean);
-    let t = { ok: false, why: "" };
-    for (const tc of cands) {
-      const save = ctx.hops.length;
-      h.tloc = tc;
-      t = traceUnderlay(d, { tloc: tc }, ctx);
-      if (t.ok) {
-        if (cands.indexOf(tc) > 0)
-          ctx.hops.push({
-            kind: "gap",
-            dev: null,
-            name: "failover",
-            phase: "outer",
-            note: "the mpls transport did not carry it, so the tunnel is built over private1 to " + tc + " instead: this is the path BFD would move the flow to.",
-          });
+      if (e.st === "drop") {
+        hops.push({ kind: "drop", dev: d, name: e.at, phase, inIf: e.inPort, inVrf: e.route ? e.route.vrf : null, note: e.why });
         break;
       }
-      ctx.hops.length = save;
+      const inI = e.inPort ? net.ifFor(n, net.logical(n, e.inPort), e.fin ? e.fin.tag : null) : null;
+      if (!e.route && e.st !== "accept") {
+        hops.push({ kind: "l2", dev: d, name: e.at, phase, inIf: e.inPort, vlan: e.fin && e.fin.tag != null ? e.fin.tag : (net.swp(n, net.logical(n, e.inPort)) || {}).vlan, note: says.filter((x) => /MAC table|belongs to/.test(x)).join(" "), l2: cab(e) });
+        continue;
+      }
+      const out = e.outIf ? n.ifs.get(e.outIf) : null,
+        r = e.route;
+      const inVrf = e.decap ? e.decap.vrf : r ? r.vrf : inI ? inI.vrf : null;
+      const h = {
+        kind: e.tunnel ? "tunnel" : "l3",
+        dev: d,
+        name: e.at,
+        phase,
+        inIf: inI ? inI.id : null,
+        inIp: inI ? inI.ip : null,
+        inI,
+        outI: out,
+        inVrf,
+        route: r ? { net: r.net, len: r.len, code: r.code, via: e.nh === dst ? null : e.nh, iface: e.outIf, src: r.src, peer: r.origin, tloc: e.tunnel && e.tunnel.dst } : null,
+        outIf: e.outIf || null,
+        outIp: out ? out.ip : null,
+        nextHop: e.nh || null,
+        tloc: e.tunnel ? e.tunnel.dst : null,
+        note: e.tunnel
+          ? `The route came over OMP: encapsulated into the ${e.tunnel.color} IPsec tunnel to ${e.tunnel.dst}.`
+          : e.decap
+            ? "The tunnel ends here: decrypted and looked up again in " + vrfLabel(d, inVrf) + "."
+            : e.st === "accept"
+              ? "This is the device's own address: the packet is delivered."
+              : "",
+        l2: cab(e),
+      };
+      if (isFw(d) && inI && out) h.policy = `${inI.id} → ${out.id}`;
+      if (e.policy) h.assumed = e.policy.assumed ? { kind: "policy", why: e.policy.why } : null;
+      if (n.ha) h.ha = { peer: n.ha.peer };
+      hops.push(h);
+      if (e.st === "accept") break;
     }
-    if (!t.ok) {
-      /* if the edge itself cannot send the tunnel packet, the configuration is the reason and
-         the trace stops here. If a device further in has no route, the workbook is missing
-         that hop, and the panel says so instead of pretending the tunnel is a straight line. */
-      const firstDrop = ctx.hops.filter((x) => x.kind === "drop").pop();
-      if (firstDrop && firstDrop.dev === d) return t;
-      ctx.hops.push({
-        kind: "gap",
-        dev: null,
-        name: "underlay",
-        phase: "outer",
-        note: t.why + " The tunnel is shown from the far edge on, which is where the configuration picks the packet up again.",
-      });
-      const peer = Object.values(devs).find((x) => x.name === route.peer && x.cfg);
-      if (!peer) return { ok: false, hops: ctx.hops, why: t.why };
-      return { ok: true, cur: { dev: own(peer), iface: null, vrf: cur.vrf, phase: cur.phase } };
-    }
-    const last = t.last;
-    const dec = {
-      kind: "decap",
-      dev: last,
-      name: last.name,
-      phase: cur.phase,
-      inVrf: "0",
-      note: "the tunnel ends here: decapsulate and look the packet up again in " + vrfLabel(last, cur.vrf),
-    };
-    ctx.hops.push(dec);
-    return { ok: true, cur: { dev: last, iface: null, vrf: cur.vrf, phase: cur.phase } };
-  }
-  function traceUnderlay(from, route, ctx) {
-    const dest = route.tloc;
-    if (!dest) return { ok: false, hops: ctx.hops, why: "The OMP route has no transport address to build a tunnel to." };
-    ctx.depth++;
-    const saved = ctx.hops.length;
-    const r = trace({ from: { kind: "dev", dev: from }, dst: dest, vrf: "0", phase: "outer", _ctx: ctx });
-    ctx.depth--;
-    if (!r.ok) {
-      /* the underlay's own hops did not resolve: drop them so the panel shows one honest gap
-         instead of a partial walk that looks like a path */
-      ctx.hops.length = saved;
-      return { ok: false, hops: ctx.hops, why: "The underlay cannot carry the tunnel to " + dest + " from the configuration in the workbook: " + r.why };
-    }
-    const last = r.hops.filter((h) => h.dev && h.kind !== "drop").pop();
-    return { ok: true, last: last ? last.dev : null, hops: ctx.hops };
+    const reached = hops.length > 0 && hops[hops.length - 1].kind !== "drop" && evs.some((e) => e.st === "accept" && e.in.some((x) => /echo request|TCP SYN|UDP port/.test(x[1])));
+    /* it got there; whether the answer came back is a separate, equally real question */
+    const back = reached && f.status !== "ok" ? "The packet arrives, but the answer does not come back. " + f.why : "";
+    return { ok: reached && !back, reached, hops, why: back || f.why, altVrf: null };
   }
 
   /* ---- the panel: pick the two ends, then walk it device by device */
   /* the picker: open the tracer and the whole chart is there to choose two ends from */
-  const T = { src: null, dstEp: null, dst: "", vrf: "", step: -1, playing: false, res: null, picking: false, follow: false, openFw: false };
+  const T = { src: null, dstEp: null, dst: "", vrf: "", step: -1, playing: false, res: null, picking: false, follow: false };
   const ptG = new THREE.Group();
   scene.add(ptG);
   /* the packet itself: an envelope, the way a packet tracer draws one, on a sprite so it
@@ -1313,7 +281,7 @@ const PT = (() => {
     T.dstEp = null;
     T.dst = "";
     T.vrf = "";
-    head("Packet tracer", "Pick two ends on the chart", "", C.canal,
+    head("Packet path", "Pick two ends on the chart", "", C.canal,
       "Click the source device or host, then the destination. The whole topology is here to pick from; the rest of it leaves the chart once the packet has a path.");
     renderPicker();
   }
@@ -1326,23 +294,6 @@ const PT = (() => {
     return `<div class="ptpick"><b>${esc(epName(e))}</b><span>${esc(epIp(e))}${site ? " · " + esc(site) : ""}</span>${
       d ? `<button type="button" class="ptx" data-unpick="1" aria-label="Choose another">×</button>` : ""
     }</div>`;
-  }
-
-  /* the switch that opens the firewall for this trace, and says so wherever it matters */
-  function openFwChip() {
-    return `<button type="button" class="chip ptfw" id="ptFw" aria-pressed="${T.openFw ? "true" : "false"}">Firewall open${T.openFw ? " · on" : ""}</button>`;
-  }
-  function wireOpenFw() {
-    const b = $("#ptFw");
-    if (!b || b.dataset.wired === "1") return;
-    b.dataset.wired = "1";
-    b.addEventListener("click", () => {
-      T.openFw = !T.openFw;
-      b.setAttribute("aria-pressed", T.openFw ? "true" : "false");
-      b.textContent = "Firewall open" + (T.openFw ? " · on" : "");
-      if (T.res) runTracer();
-      else renderPicker();
-    });
   }
 
   function renderPicker() {
@@ -1363,8 +314,8 @@ const PT = (() => {
       <div class="sec"><h4>1 · Source</h4>${pickRow("Source", src, "click a device or a host on the chart")}${vrfHtml}</div>
       <div class="sec"><h4>2 · Destination</h4>${pickRow("Destination", dstE, "click the second device or host on the chart")}
         <div class="pick" style="margin-top:8px"><label for="ptAddr">Address</label><input id="ptAddr" type="text" inputmode="decimal" spellcheck="false" value="${esc(T.dst)}" placeholder="the address to trace to" /></div>
-        <div class="filters" style="margin-top:9px"><button type="button" class="go" id="ptRun"${src && (dstE || T.dst) ? "" : " disabled"}>${T.res ? "Run again" : "Run"}</button><button type="button" class="chip" id="ptReset">Start again</button>${openFwChip()}</div>
-        <p class="ptnote">${T.openFw ? "Firewall open: a FortiGate is assumed to permit and to route where the configuration has nothing. Every hop that only exists because of that is marked assumed." : "With the firewall open, a FortiGate no longer stops the packet: policies are assumed to permit and a missing route at the firewall is assumed to exist. Assumed hops are marked."}</p>
+        <div class="filters" style="margin-top:9px"><button type="button" class="go" id="ptRun"${src && (dstE || T.dst) ? "" : " disabled"}>${T.res ? "Run again" : "Run"}</button><button type="button" class="chip" id="ptReset">Start again</button><button type="button" class="chip" id="ptSim">Open the simulator</button></div>
+        <p class="ptnote">Firewall policies are permitted by assumption unless you added rules in the simulator.</p>
         <p class="lead" id="ptMsg">${src && dstE ? "Both ends chosen. Run it, or type another address first." : "The address is filled from the destination you pick; change it if you want a different host."}</p>
       </div>
       <div id="ptOut"></div>`;
@@ -1384,7 +335,7 @@ const PT = (() => {
     });
     $("#ptRun").addEventListener("click", runTracer);
     $("#ptReset").addEventListener("click", openTracer);
-    wireOpenFw();
+    $("#ptSim").addEventListener("click", () => PKT.open());
     pbody.querySelectorAll("[data-unpick]").forEach((b) =>
       b.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1444,9 +395,9 @@ const PT = (() => {
     T.dst = dst;
     T.vrf = $("#ptVrf") ? $("#ptVrf").value : T.vrf;
     T.picking = false;
-    head("Packet tracer", "The path the configuration gives it", dst, C.canal,
+    head("Packet path", "The path the configuration gives it", dst, C.canal,
       "Step it device by device. Only what this packet touches is left on the chart.");
-    const r = trace({ from: src, dst, vrf: T.vrf || undefined, openFw: T.openFw });
+    const r = trace({ from: src, dst, vrf: T.vrf || undefined });
     /* a trace that starts in the wrong table of the source device is the commonest stop: if
        another table there would have carried it, offer that one instead of leaving him to guess */
     if (!r.ok && !r.altVrf && src.kind === "dev") {
@@ -1464,8 +415,8 @@ const PT = (() => {
     goto(0);
   }
 
-  const CODE_TXT = { C: "connected", S: "static", O: "OSPF", m: "OMP" };
-  const codeColor = (c) => (c === "C" ? "#2f6f4f" : c === "S" ? "#7a4fc0" : c === "O" ? "#0f7c8a" : "#c07a00");
+  const CODE_TXT = E.CODE;
+  const codeColor = (c) => (c === "C" ? "#2f6f4f" : c === "S" ? "#7a4fc0" : c === "O" || c === "E2" ? "#0f7c8a" : "#c07a00");
   function hopRow(h, i) {
     if (h.kind === "host")
       return `<div class="step" id="ptS${i}" data-step="${i}"><span class="n">${i + 1}</span>
@@ -1529,7 +480,7 @@ const PT = (() => {
       if (r.code === "C") L.push("! " + r.net + "/" + r.len + " is connected on " + longName(r.iface || h.outIf || ""));
       else if (r.code === "S")
         L.push(fw ? "config router static · dst " + r.net + "/" + r.len + " gateway " + r.via : "ip route " + (h.inVrf && h.inVrf !== "0" ? "vrf " + h.inVrf + " " : "") + r.net + " " + mask(r.len) + " " + r.via);
-      else if (r.code === "O") L.push("! " + r.net + "/" + r.len + " learned over " + r.src);
+      else if (r.code === "O" || r.code === "E2") L.push("! " + r.net + "/" + r.len + " learned over OSPF" + (r.peer ? " from " + r.peer : ""));
       else if (r.code === "m") L.push("! " + r.net + "/" + r.len + " learned over OMP from " + (r.peer || "another edge") + ", tunnel to " + (r.tloc || ""));
     }
     if (h.outIf && h.outIf !== h.inIf) blk(ifsOf(d).get(h.outIf));
@@ -1537,7 +488,7 @@ const PT = (() => {
   }
   function provTag(src) {
     if (!src) return "";
-    const map = { config: ["config", "#2f6f4f"], lld: ["from the LLD", "#8a6d3b"], p2p: ["from the /31", "#7a4fc0"], iplist: ["IP list gateway", "#1c8fb8"] };
+    const map = { LLD: ["from the LLD", "#8a6d3b"], "/31": ["from the /31", "#7a4fc0"], "IP list": ["IP list gateway", "#1c8fb8"] };
     const m = map[src] || [src, "#7f9bbd"];
     return `<span class="inst" style="--vc:${m[1]}">${esc(m[0])}</span>`;
   }
@@ -1569,7 +520,7 @@ const PT = (() => {
       if (h.outIf) html += `<tr><td>Out</td><td>${esc(h.outIf)}${h.outIp ? " · " + esc(h.outIp) : ""} ${provTag(outI && outI.src)}</td></tr>`;
       if (h.nextHop) html += `<tr><td>Next hop</td><td>${esc(h.nextHop)}</td></tr>`;
       if (h.kind === "tunnel") html += `<tr><td>Tunnel</td><td>IPsec to ${esc(h.tloc || "")} — the underlay below carries it</td></tr>`;
-      if (h.policy) html += `<tr><td>Policy</td><td>${esc(h.policy)} — ${h.assumed && h.assumed.kind === "policy" ? "<b>assumed to permit</b> (firewall open)" : "an inter-VDOM policy must permit it (the policy table is not in the reconstructed config)"}</td></tr>`;
+      if (h.policy) html += `<tr><td>Policy</td><td>${esc(h.policy)} — ${h.assumed && h.assumed.kind === "policy" ? "<b>assumed to permit</b>: the FortiGate policy table is not loaded" : "permitted by a rule"}</td></tr>`;
       if (h.ha)
         html += `<tr><td>HA pair</td><td>${esc(h.name)} and ${esc(h.ha.peer)} are one HA cluster sharing one configuration. The packet goes through <b>${esc(h.name)}</b>; ${esc(h.ha.peer)} is the standby member and carries nothing.</td></tr>
                  <tr><td>HA link</td><td>${
@@ -1579,7 +530,7 @@ const PT = (() => {
                        : "the inter-VLAN between the two firewalls is the HA link on the chart. The packet does not cross it: that VLAN carries firewall-to-firewall state sync, not the data path"
                      : "the workbook has no inter-VLAN between the two firewalls: no cable between them, no port on either unit, no VLAN tag. Nothing is drawn, and the packet crosses nothing, because there is no HA link in the data"
                  }.</td></tr>`;
-      if (h.assumed) html += `<tr><td>Assumed</td><td><b>${esc(h.assumed.kind)}</b> — ${esc(h.assumed.why)}. This hop exists only because the firewall is open.</td></tr>`;
+      if (h.assumed) html += `<tr><td>Assumed</td><td><b>${esc(h.assumed.kind)}</b> — ${esc(h.assumed.why)}</td></tr>`;
       html += `</table>`;
       if (h.note) html += `<p class="lead" style="margin-top:6px">${esc(h.note)}</p>`;
       const lines = cfgLines(h);
@@ -1598,7 +549,7 @@ const PT = (() => {
     }
     const n = r.hops.length;
     out.innerHTML = `<div class="sec"><h4>${r.ok ? "Delivered" : "It stops short"}</h4>
-      <p class="lead" id="ptVerdict">${r.ok ? "<b>" + esc(T.dst) + "</b> is reachable in " + n + " steps from the configuration as it stands now." : "<b>Dropped.</b> " + esc(r.why)}</p>
+      <p class="lead" id="ptVerdict">${r.ok ? "<b>" + esc(T.dst) + "</b> is reachable in " + n + " steps, and the answer comes back." : (r.reached ? "" : "<b>Dropped.</b> ") + esc(r.why)}</p>
       ${r.altVrf ? `<div class="filters" style="margin-top:6px"><button type="button" class="chip" id="ptAlt">Trace it from ${esc(vrfLabel(T.src && T.src.kind === "dev" ? T.src.dev : null, r.altVrf))}</button></div>` : ""}
       <p class="ptnote">Only the cables this packet uses are on the chart. The envelope moves along them as you step.</p>
       <div class="rows" id="ptRows">${r.hops.map(hopRow).join("")}</div>
@@ -1609,7 +560,6 @@ const PT = (() => {
     $("#ptPrev").addEventListener("click", () => goto(T.step - 1));
     $("#ptPlay").addEventListener("click", play);
     $("#ptAgain").addEventListener("click", openTracer);
-    wireOpenFw();
     if ($("#ptAlt"))
       $("#ptAlt").addEventListener("click", () => {
         T.vrf = T.res.altVrf;
@@ -1841,14 +791,10 @@ const PT = (() => {
   const sameSeq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   let chTimer = null;
   function configChanged() {
-    model.clear();
-    segCache.clear();
-    tables.clear();
-    for (const k in VDOM_VLAN) delete VDOM_VLAN[k];
     if (!T.res || !T.src || !$("#ptOut")) return;
     const wasOk = T.res.ok,
       was = seqOf(T.res);
-    const r = trace({ from: T.src, dst: T.dst, vrf: T.vrf || undefined, openFw: T.openFw });
+    const r = trace({ from: T.src, dst: T.dst, vrf: T.vrf || undefined });
     const now = seqOf(r);
     T.res = r;
     T.step = Math.min(Math.max(0, T.step), Math.max(0, r.hops.length - 1));
@@ -1864,31 +810,31 @@ const PT = (() => {
     }
   }
   const configTouched = () => {
+    PKT.configChanged();
     clearTimeout(chTimer);
     chTimer = setTimeout(configChanged, 120);
   };
   window.ptConfigChanged = configTouched;
 
-  /* the button, next to Traffic flows */
-  const btn = $("#bTrace");
-  if (btn) btn.addEventListener("click", openTracer);
+  /* a PDU from the simulator, on the chart */
+  function show(p) {
+    const n = PKT.ensure().nodes.get(p.src);
+    if (!n) return;
+    if (mode === "map") setMode("physical");
+    openTracer();
+    T.src = n.kind === "host" && n.ep ? { kind: "host", ep: n.ep } : { kind: "dev", dev: devs[n.id] };
+    const e = eps.find((x) => x.ip === p.dst);
+    T.dstEp = e ? { kind: "host", ep: e } : null;
+    T.dst = p.dst;
+    T.vrf = p.vrf && n.kind !== "host" ? p.vrf : "";
+    renderPicker();
+    runTracer();
+  }
 
-  return {
-    open: openTracer,
-    trace,
-    tick,
-    goto,
-    configChanged,
-    run: runTracer,
-    result: () => T.res,
-    state: () => T,
-    __tables: () => tables,
-    __seg: (n, k) => { const seg = segment(devs[n], k); return seg.att.map((x) => x.d.name + " " + x.i.k + " " + (x.i.ip || "-") + "/" + (x.i.len || "-")); },
-    __vdom: () => VDOM_VLAN,
-    __seed: () => { const out = {}; for (const k in LFW) out[k] = LFW[k].map(b => b[0] + ':' + JSON.stringify((b[3]||[]).map(r=>[r[0],r[1]]))); return out; },
-    __dbg: (n) => { const d = devs[n]; const o = own(d); return { dName: d.name, own: o.name, hasCfg: !!o.cfg, modelKey: model.has(o.name), keys: [...model.keys()].filter(k=>k===o.name) }; },
-    __model: () => model,
-  };
+  const btn = $("#bTrace");
+  if (btn) btn.addEventListener("click", () => PKT.open());
+
+  return { open: openTracer, show, trace, tick, goto, configChanged, run: runTracer, result: () => T.res, state: () => T };
 })();
 /* the render loop looks for window.PT: a top-level const is not a property of window */
 window.PT = PT;

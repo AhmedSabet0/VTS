@@ -64,6 +64,11 @@ let last = performance.now(),
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  /* the packet simulator covers the chart: do not draw what nobody sees */
+  if (typeof PKT !== "undefined" && PKT.isOpen()) {
+    requestAnimationFrame(frame);
+    return;
+  }
   if (tween) {
     const k = Math.min(1, (now - tween.s) / tween.d),
       e = ease(k);
@@ -317,3 +322,6 @@ window.__net = {
   buildPath,
   sim: SIMX,
 };
+
+// /3d/?view=sim opens the packet simulator, so the 2D pages can link to it
+if (new URLSearchParams(location.search).get("view") === "sim") PKT.open();

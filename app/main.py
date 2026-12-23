@@ -1,4 +1,4 @@
-"""VTS Monitor: web API and start-up."""
+"""NetTwin: web API and start-up."""
 
 import asyncio
 import datetime as dt
@@ -17,15 +17,15 @@ from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, S
 from .state import STATE, now
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("vtsmon")
+log = logging.getLogger("nettwin")
 
 if not config.SECRET_KEY:
     config.SECRET_KEY = "dev-only-" + "x" * 32
     log.warning("SECRET_KEY is not set. Set it in .env before using real SNMP credentials.")
 
-app = FastAPI(title="VTS Monitor", docs_url=None, redoc_url=None)
-signer = TimestampSigner(config.SECRET_KEY, salt="vtsmon-session")
-COOKIE = "vtsmon_session"
+app = FastAPI(title="NetTwin", docs_url=None, redoc_url=None)
+signer = TimestampSigner(config.SECRET_KEY, salt="nettwin-session")
+COOKIE = "nettwin_session"
 SESSION_AGE = 12 * 3600
 TASKS = []
 
@@ -43,7 +43,7 @@ async def startup():
                  logs.flush_loop(), sdwan.sdwan_loop(), rca.rca_loop(), agent.worker()):
         TASKS.append(asyncio.create_task(coro))
     TASKS.append(asyncio.create_task(discover.first_run()))
-    log.info("VTS Monitor ready: %d devices, %d hosts%s", len(topo.TOPO.devices), len(topo.TOPO.hosts),
+    log.info("NetTwin ready: %d devices, %d hosts%s", len(topo.TOPO.devices), len(topo.TOPO.hosts),
              " (DEMO MODE)" if config.DEMO_MODE else "")
 
 
@@ -396,6 +396,43 @@ async def post_sim_report(body: dict | None = None, u=Depends(current_user)):
     return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
 
 
+# ---------------- real ping from this server ----------------
+# The simulator answers "should it work"; this answers "does it". Only addresses that are already in
+# the topology, the IP list or the device settings can be pinged, so the page is not a scanner.
+_PINGING = set()
+
+
+@app.post("/api/tools/ping")
+async def tools_ping(body: dict, u=Depends(current_user)):
+    ip = str((body or {}).get("ip") or "").strip()
+    T = topo.TOPO
+    known = {d.get("ip") for d in T.devices.values()} | {h.get("ip") for h in T.hosts}
+    async with Session() as s:
+        known |= set((await s.execute(select(DeviceCfg.ip))).scalars())
+    if not ip or ip not in known:
+        raise HTTPException(400, "Only addresses of devices and hosts in the topology can be pinged")
+    if u.username in _PINGING:
+        raise HTTPException(429, "A ping is already running")
+    _PINGING.add(u.username)
+    sent = 4
+    try:
+        if config.DEMO_MODE:
+            group = [n for n, d in T.devices.items() if d.get("ip") == ip]
+            if not group:
+                h = next(h for h in T.hosts if h.get("ip") == ip)
+                group = [c["dev"] for c in h.get("conns", [])]
+            alive, rtt, loss = poller.Demo.ping(group)
+        else:
+            try:
+                alive, rtt, loss = (await poller.ping_many([ip], count=sent)).get(ip, (False, None, 1.0))
+            except Exception as exc:
+                raise HTTPException(503, f"The server could not send a ping: {exc}")
+    finally:
+        _PINGING.discard(u.username)
+    return {"ip": ip, "alive": alive, "sent": sent, "received": round(sent * (1 - (loss or 0))) if alive else 0,
+            "avg_ms": round(rtt, 1) if rtt is not None else None, "demo": config.DEMO_MODE}
+
+
 # ---------------- first-run setup ----------------
 @app.get("/api/setup/status")
 async def setup_status(u=Depends(current_user)):
@@ -607,7 +644,7 @@ async def put_settings(body: dict, u=Depends(admin)):
 
 @app.post("/api/settings/test-alert")
 async def test_alert(u=Depends(admin)):
-    res = await alerts.send("[TEST] VTS Monitor", f"Test alert sent by {u.username} at {now():%Y-%m-%d %H:%M} UTC.")
+    res = await alerts.send("[TEST] NetTwin", f"Test alert sent by {u.username} at {now():%Y-%m-%d %H:%M} UTC.")
     return {"results": res or {"note": "No alert channel is enabled"}}
 
 

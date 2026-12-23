@@ -61,7 +61,7 @@ DEFAULT_SETTINGS = {
     "alerts": {
         "min_severity": "Average",
         "email": {"enabled": False, "host": "", "port": 25, "starttls": False, "user": "", "password": "",
-                  "sender": "vtsmon@localhost", "to": ""},
+                  "sender": "nettwin@localhost", "to": ""},
         "teams": {"enabled": False, "url": ""},
         "telegram": {"enabled": False, "token": "", "chat_id": ""},
         "webhook": {"enabled": False, "url": ""},

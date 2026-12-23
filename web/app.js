@@ -1,4 +1,4 @@
-/* VTS Monitor front end. Plain JS, no build step. */
+/* NetTwin front end. Plain JS, no build step. */
 "use strict";
 
 const $ = (s, r = document) => r.querySelector(s);

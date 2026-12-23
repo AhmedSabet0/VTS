@@ -15,14 +15,14 @@ COPY app ./app
 COPY web ./web
 COPY web3d ./web3d
 COPY topology ./topology
-COPY launcher.py vtsmon.spec ./
+COPY launcher.py nettwin.spec ./
 
 ARG REMOTE_AUTH_URL=""
 RUN if [ -n "$REMOTE_AUTH_URL" ]; then \
       printf '{"url":"%s","required":true}\n' "$REMOTE_AUTH_URL" > remote_auth.json; \
     fi
 
-RUN pyinstaller --noconfirm --clean vtsmon.spec
+RUN pyinstaller --noconfirm --clean nettwin.spec
 
 
 FROM debian:bookworm-slim
@@ -33,10 +33,10 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /build/dist/vtsmon /usr/local/bin/vtsmon
-RUN chmod +x /usr/local/bin/vtsmon
+COPY --from=builder /build/dist/nettwin /usr/local/bin/nettwin
+RUN chmod +x /usr/local/bin/nettwin
 
 EXPOSE 8080 5514/udp 5514/tcp 1162/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
 
-CMD ["/usr/local/bin/vtsmon", "--no-browser", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["/usr/local/bin/nettwin", "--no-browser", "--host", "0.0.0.0", "--port", "8080"]

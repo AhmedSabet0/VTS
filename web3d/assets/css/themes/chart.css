@@ -441,6 +441,10 @@ a {
   background: var(--paper);
   border-radius: 0;
 }
+/* a badge without a colour of its own was light blue on white */
+.inst {
+  color: var(--vc, var(--muted));
+}
 .row.sel,
 .step.sel {
   background: #f6e7ef;

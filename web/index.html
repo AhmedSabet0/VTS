@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VTS Monitor</title>
+<title>NetTwin</title>
 <link rel="icon" href="/static/favicon.ico" sizes="any">
 <link rel="stylesheet" href="/static/app.css">
 </head>
@@ -13,8 +13,8 @@
     <div class="login-brand">
       <img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo-lg">
       <div>
-        <h1>VTS Monitor</h1>
-        <p class="muted" style="margin:2px 0 0">Suez Canal VTS network</p>
+        <h1>NetTwin</h1>
+        <p class="muted" style="margin:2px 0 0">Network monitoring and simulation</p>
       </div>
     </div>
     <label>Username <input name="username" autocomplete="username" required></label>
@@ -27,9 +27,10 @@
 
 <div id="app" class="hidden">
   <header class="top">
-    <div class="brand"><img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo"> VTS Monitor <span id="demoTag" class="tag demo hidden">DEMO</span> <span id="liveSrc" class="tag" title="live update source">stream</span></div>
+    <div class="brand"><img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo"> NetTwin <span id="demoTag" class="tag demo hidden">DEMO</span> <span id="liveSrc" class="tag" title="live update source">stream</span></div>
     <nav id="nav">
       <a href="/3d/">3D map</a>
+      <a href="/3d/?view=sim">Simulator</a>
       <a href="#/map" data-r="map">2D map</a>
       <a href="#/problems" data-r="problems">Problems <b id="nProb" class="cnt"></b></a>
       <a href="#/incidents" data-r="incidents">Incidents <b id="nInc" class="cnt red"></b></a>

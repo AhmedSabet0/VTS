@@ -19,7 +19,7 @@ from . import config, topo
 from .db import LogEvent, Session
 from .state import STATE, now
 
-log = logging.getLogger("vtsmon.logs")
+log = logging.getLogger("nettwin.logs")
 RECENT = collections.deque(maxlen=20000)  # newest events, as dicts
 _queue = []
 _rate = {}  # src ip -> [window start, count]
@@ -403,7 +403,7 @@ def start_trap_receiver():
     eng = seng.SnmpEngine()
     scfg.add_transport(eng, udp.DOMAIN_NAME, udp.UdpTransport().open_server_mode(("0.0.0.0", config.TRAP_PORT)))
     community = STATE.settings.get("logs", {}).get("trap_community", "public")
-    scfg.add_v1_system(eng, "vtsmon-trap", community)
+    scfg.add_v1_system(eng, "nettwin-trap", community)
 
     def cb(snmp_engine, ref, ctx_engine, ctx_name, var_binds, cb_ctx):
         try:

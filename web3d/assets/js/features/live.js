@@ -1,4 +1,4 @@
-/* Live state from VTS Monitor: device, link and host status, open incidents and their cable plans */
+/* Live state from the monitor: device, link and host status, open incidents and their cable plans */
 "use strict";
 
 const LV = {
@@ -587,6 +587,7 @@ function applyState(s) {
   for (const [n, h] of byName) if (h && !LV.hostIdx.has(n)) LV.hostIdx.set(n, h);
   renderBars();
   paint();
+  if (typeof PKT !== "undefined") PKT.liveChanged();
   // keep an open panel in step with the new data
   if (panel.classList.contains("open") && !(typeof failState !== "undefined" && failState)) {
     if (typeof SIMX !== "undefined" && SIMX.simView && SIMX.simView()) {

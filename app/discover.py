@@ -26,7 +26,7 @@ from . import config, crypto, poller, topo
 from .db import DeviceCfg, Session, Setting
 from .state import STATE, now
 
-log = logging.getLogger("vtsmon.discover")
+log = logging.getLogger("nettwin.discover")
 
 OID_PROBE = ("1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.5.0")  # sysDescr, sysName
 DEFAULTS = {"auto": True, "done": False, "communities": ["public"], "snmp_port": 161,

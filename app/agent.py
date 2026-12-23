@@ -19,7 +19,7 @@ from . import logs, rca, topo
 from .db import Finding, Session
 from .state import SEVERITIES, STATE, now
 
-log = logging.getLogger("vtsmon.agent")
+log = logging.getLogger("nettwin.agent")
 QUEUE = asyncio.Queue()
 STATUS = {"ok": None, "error": None, "model": None, "last": None, "busy": False}
 MAX_STEPS = 8

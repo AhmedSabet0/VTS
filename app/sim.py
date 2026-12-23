@@ -639,7 +639,7 @@ def report_html(rows):
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>VTS Monitor · simulated change report</title>
+<title>NetTwin · simulated change report</title>
 <style>
   :root {{ --ink:#15202b; --muted:#66727f; --line:#d8dee6; --sim:#b26a00; --bad:#c0392b; --ok:#1e7a46; }}
   * {{ box-sizing: border-box; }}
@@ -683,7 +683,7 @@ def report_html(rows):
 <div class="print no-print"><button onclick="window.print()">Print</button></div>
 <div class="head">
   <div>
-    <h1>Suez Canal VTS · simulated change report</h1>
+    <h1>NetTwin · simulated change report</h1>
     <div class="sub">{_esc(when)} · {len(p["changes"])} change{"s" if len(p["changes"]) != 1 else ""} on
       {len({c["device"] for c in p["changes"]})} device{"s" if len({c["device"] for c in p["changes"]}) != 1 else ""}
       · by {_esc(", ".join(users) or "—")}</div>

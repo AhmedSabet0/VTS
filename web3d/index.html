@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VTS Monitor · 3D</title>
+    <title>NetTwin</title>
     <link rel="icon" href="/static/favicon.ico" sizes="any" />
     <link rel="stylesheet" href="assets/css/core/tokens.css" />
     <link rel="stylesheet" href="assets/css/layout/chrome.css" />
@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="assets/css/components/live.css" />
     <link rel="stylesheet" href="assets/css/components/map.css" />
     <link rel="stylesheet" href="assets/css/components/tracer.css" />
+    <link rel="stylesheet" href="assets/css/components/sim.css" />
   </head>
   <body>
     <div id="stage"></div>
@@ -27,7 +28,7 @@
       <div style="display:flex;align-items:center;gap:10px;">
         <img src="/static/get-group-logo.svg" alt="GET Group" style="width:28px;height:34px;padding:2px;background:#fff;border-radius:5px;object-fit:contain;flex-shrink:0;" />
         <div>
-          <h1>Suez Canal VTS <span>network chart</span></h1>
+          <h1>NetTwin <span>Suez Canal network</span></h1>
           <p id="counts"></p>
         </div>
       </div>
@@ -57,7 +58,7 @@
       </div>
       <div class="seg" role="group" aria-label="Explain">
         <button type="button" id="bFlows">Traffic flows</button>
-        <button type="button" id="bTrace">Packet tracer</button>
+        <button type="button" id="bTrace">Packet simulator</button>
       </div>
     </div>
     <button id="menuBtn" class="glass" type="button">Sites</button>
@@ -113,6 +114,11 @@
     <script src="assets/js/features/failure-test.js"></script>
     <script src="/static/sim-session.js"></script>
     <script src="assets/js/features/console-simulator.js"></script>
+    <script src="assets/js/sim/engine.js"></script>
+    <script src="assets/js/sim/model.js"></script>
+    <script src="assets/js/sim/icons.js"></script>
+    <script src="assets/js/sim/workspace.js"></script>
+    <script src="assets/js/sim/windows.js"></script>
     <script src="assets/js/features/packet-tracer.js"></script>
     <script src="assets/js/ui/sites-and-search.js"></script>
     <script src="assets/js/ui/pointer.js"></script>

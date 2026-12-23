@@ -3,6 +3,7 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
+      # the database keeps its first name, vtsmon, so an existing volume opens after the upgrade
       POSTGRES_DB: vtsmon
       POSTGRES_USER: vtsmon
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
@@ -16,7 +17,7 @@ services:
 
   app:
     build: .
-    image: vtsmon:latest
+    image: nettwin:latest
     restart: unless-stopped
     depends_on:
       db:

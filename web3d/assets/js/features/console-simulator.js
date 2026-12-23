@@ -275,6 +275,7 @@ SIMX = (() => {
         if (/^Vlan\d+$/.test(i.k)) add(+i.k.slice(4));
       }
     }
+    applyFit(o, cfg);
     cfg.sess = {
       mode: fw ? "f" : "user",
       hist: [],
@@ -287,14 +288,82 @@ SIMX = (() => {
     return cfg;
   }
   const owners = [];
+  const FIT = new Map(); // "device|port" -> "routed" or the VLANs its trunk has to carry
   function buildAll() {
     owners.length = 0;
     for (const n in devs) {
       const d = devs[n];
       if (own(d) !== d || d.synth || d.hidden || d.ghost || !CLI_KINDS.has(d.kind)) continue;
       d.cfg = build(d);
-      d.cfg.startup = runText(d);
       owners.push(d);
+    }
+    fitDesign();
+    for (const d of owners) d.cfg.startup = runText(d);
+  }
+  /* The port mapping names one VLAN per port, and two kinds of port need more than that to work:
+     a port facing dot1q sub-interfaces has to be a trunk that carries every one of them, and the
+     management link between an underlay switch and an edge is routed. Without this the console
+     shows, and the packet simulator forwards through, a configuration that cannot work. */
+  function fitDesign() {
+    const vlansFor = (o, i) => {
+      const out = new Set();
+      let routed = false;
+      for (const [m, p] of i.ports) {
+        const L = p._link;
+        if (!L) {
+          /* the ESXi hosts of the controllers are managed on VLAN 9 (LLD) */
+          if (o.kind === "usw" && /ESXi/i.test(p.role || "")) out.add(9);
+          continue;
+        }
+        const far = own(L.a === m ? L.b : L.a),
+          fp = L.a === m ? L.pb : L.pa;
+        if (!far || !far.cfg) continue;
+        if (isRt(far)) {
+          const k = ikey(far, String(fp).replace(/ \(SFP\)$/, ""));
+          for (const x of far.cfg.ifs.values()) if (x.dot1q && x.k.split(".")[0] === k) out.add(x.dot1q);
+          const base = far.cfg.ifs.get(k);
+          if (o.kind === "usw" && base && base.ip && base.len === 31) routed = true;
+        }
+        if (isFw(far) && o.kind === "asw" && i.mode === "trunk" && FWL3[o.site.key]) {
+          const svc = FWL3[o.site.key].SERVICE || {};
+          if (svc[20]) out.add(20);
+        }
+      }
+      return { out, routed };
+    };
+    for (const o of owners) {
+      if (!isSw(o)) continue;
+      for (const i of o.cfg.ifs.values()) {
+        if (!i.phys || i.mode === "routed") continue;
+        const { out, routed } = vlansFor(o, i);
+        if (routed) {
+          FIT.set(o.name + "|" + i.k, "routed");
+          continue;
+        }
+        if (!out.size || (i.mode === "trunk" && i.allowed === "all")) continue;
+        if (i.mode === "access" && i.vlan > 1) out.add(i.vlan);
+        if (i.mode === "trunk") i.allowed.forEach((v) => out.add(v));
+        FIT.set(o.name + "|" + i.k, out);
+      }
+    }
+    for (const o of owners) applyFit(o, o.cfg);
+  }
+  /* worked out once from the design, then part of every baseline build() hands out: a change is
+     measured against the network as it works, not against the bare spreadsheet */
+  function applyFit(o, cfg) {
+    if (!FIT.size || !isSw(o)) return;
+    for (const i of cfg.ifs.values()) {
+      const f = FIT.get(o.name + "|" + i.k);
+      if (!f) continue;
+      delete i.vlan;
+      delete i.vlan0;
+      if (f === "routed") {
+        i.mode = i.mode0 = "routed";
+        continue;
+      }
+      i.mode = i.mode0 = "trunk";
+      i.allowed = i.allowed0 = new Set(f);
+      for (const v of f) if (!cfg.vlans.has(v)) cfg.vlans.set(v, vname(v));
     }
   }
 
@@ -736,7 +805,7 @@ SIMX = (() => {
     ),
     sp("user priv", "show vrf", () => out(showVrf()), RT),
     sp("user priv", "show ip vrf", () => out(showVrf()), RT),
-    sp("user priv", "ping vrf WORD IP", (a) => ping(a[1]), RT),
+    sp("user priv", "ping vrf WORD IP", (a) => ping(a[1], a[0]), RT),
     sp("user priv", "show version", () => out(version())),
     sp("user priv", "ping IP", (a) => ping(a[0])),
     sp("user priv", "traceroute IP", (a) => trace(a[0])),
@@ -1753,164 +1822,81 @@ SIMX = (() => {
     ].join("\n");
   }
 
-  /* ---- ping and traceroute on the simulated network */
-  function simAdj() {
-    const adj = new Map(),
-      add = (a, b) => {
-        (adj.get(a) || adj.set(a, []).get(a)).push(b);
-        (adj.get(b) || adj.set(b, []).get(b)).push(a);
-      };
-    for (const L of links) if (!L.backup && !linkDown(L)) add(L.a, L.b);
-    for (const d of netDevs()) if (d.twin && d.primary && d.kind !== "fw") add(d, d.twin);
-    return adj;
+  /* ---- ping and traceroute: real PDUs through the packet simulator's engine, from this device
+     and in this table, so the console, the simulator and the chart give one answer */
+  function table(vrf) {
+    const n = PKT.ensure().nodes.get(NETMODEL.nid(CUR));
+    if (!n) return null;
+    if (isFw(CUR)) return { n, vrf: null };
+    const v = vrf || "0";
+    return { n, vrf: v, missing: !n.rib.has(v) };
   }
-  function bfsFrom(src) {
-    const adj = simAdj(),
-      par = new Map([[src, null]]),
-      q = [src];
-    if (src.twin) {
-      par.set(src.twin, src);
-      q.push(src.twin);
-    }
-    while (q.length) {
-      const x = q.shift();
-      for (const y of adj.get(x) || [])
-        if (!par.has(y)) {
-          par.set(y, x);
-          q.push(y);
-        }
-    }
-    return par;
-  }
-  const pathTo = (par, t) => {
-    const p = [];
-    for (let x = t; x; x = par.get(x)) p.unshift(x);
-    return p;
-  };
-  function probe(ip) {
-    const src = CUR,
-      ipm = ipMap(),
-      par = bfsFrom(src);
-    const x = ipm.get(ip);
-    if (x) {
-      const [o, i] = x;
-      if (o === src)
-        return lineUp(o, i)
-          ? { ok: true, path: [src] }
-          : { ok: false, why: `${longName(i.k)} holds ${ip} and is down` };
-      if (!lineUp(o, i))
-        return {
-          ok: false,
-          why: `${o.cfg.host} ${isFw(o) ? i.k : longName(i.k)} holds ${ip} and is down`,
-        };
-      const t = [o, o.twin].find((d) => d && par.has(d));
-      if (!t)
-        return {
-          ok: false,
-          why: `no path from ${src.cfg.host} to ${o.cfg.host} in the current state`,
-        };
-      return { ok: true, path: pathTo(par, t) };
-    }
-    const ctrl = Object.values(devs).find((d) => d.kind === "ctrl" && d.ip === ip);
-    if (ctrl) {
-      const t = devs[DCP[ctrl.site.key] + "-U-SW01"];
-      if (t && par.has(t)) return { ok: true, path: pathTo(par, t), last: ctrl };
-      return { ok: false, why: `no path to the ${ctrl.site.title} underlay` };
-    }
-    const e = eps.find((h) => h.ip === ip);
-    if (e) {
-      if (!hostUp(e, par, ipm))
-        return {
-          ok: false,
-          why: BASE.hostsUp.has(e)
-            ? `${e.name} is cut off in the current state`
-            : `${e.name} has no working path in the design data`,
-        };
-      const c = e.conns.find(
-        (c) => c.port.st === "Active" && par.has(c.dev) && !connDown(c, e) && carried(c.dev, e)
-      );
-      return { ok: true, path: pathTo(par, c.dev), host: e, via: c };
-    }
-    return { ok: false, why: `nothing in the IP list or the design owns ${ip}` };
-  }
-  function showPath(P) {
+  const vdomFor = (n, ip) => PKT.vrfFor(n.id, ip);
+  function showPath(R) {
+    if (PKT.isOpen()) return;
     clearHL();
     setDim(true);
-    for (let k = 1; k < P.path.length; k++) {
-      const a = P.path[k - 1],
-        b = P.path[k],
-        L = links.find(
-          (L) => !L.backup && !linkDown(L) && ((L.a === a && L.b === b) || (L.a === b && L.b === a))
-        );
-      if (L) hlCurve(L.curve, GRN, L.inter);
-    }
-    if (P.host) hlCurve(new THREE.LineCurve3(P.via.dev.pos, P.host.pos), GRN, false);
+    for (const x of R.hops)
+      for (const s of x.l2 || []) {
+        const L = links.find((L) => !L.backup && ((L.a === s.d && L.b === s.to) || (L.a === s.to && L.b === s.d)));
+        if (L) hlCurve(L.curve, GRN, L.inter);
+      }
+    const e = R.hops.length && R.hops[R.hops.length - 1].endHost;
+    const c = e && e.conns.find((c) => c.port.st === "Active");
+    if (c && e.pos) hlCurve(new THREE.LineCurve3(c.dev.pos, e.pos), GRN, false);
   }
-  const hops = (P) =>
-    P.path
-      .filter((d, k) => k > 0 && d.kind !== "asw" && !(d.twin && P.path[k - 1] === d.twin))
-      .map((d) => own(d));
-  function ping(ip) {
-    const P = probe(ip);
+  function after(ip, vrf, r) {
+    const R = PT.trace({ from: { kind: "dev", dev: CUR }, dst: ip, vrf });
+    if (r.ok) {
+      showPath(R);
+      note("(sim) Path: " + R.hops.map((x) => x.name).filter((v, k, a) => a.indexOf(v) === k).join(" → "));
+    } else note("(sim) " + (r.why || R.why));
+  }
+  function ping(ip, vrf) {
+    const t = table(vrf);
+    if (!t) return err("% This device is not in the simulated network");
+    if (t.missing) return err(`% VRF ${vrf} does not exist or has no address`);
+    const r = NetEngine.ping(PKT.net(), t.n.id, ip, { count: 5, vrf: t.vrf }),
+      ok = r.filter((x) => x.ok),
+      ms = ok.map((x) => x.ms);
     out(
-      `Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ${ip}, timeout is 2 seconds:\n${P.ok ? "!!!!!" : "....."}\nSuccess rate is ${P.ok ? "100 percent (5/5), round-trip min/avg/max = 1/" + (1 + (P.path.length % 3)) + "/" + (2 + P.path.length) + " ms" : "0 percent (0/5)"}`
+      `Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ${ip}, timeout is 2 seconds:\n${r.map((x) => (x.ok ? "!" : x.type && x.type !== "reply" ? "U" : ".")).join("")}\nSuccess rate is ${ok.length * 20} percent (${ok.length}/5)` +
+        (ok.length ? `, round-trip min/avg/max = ${Math.min(...ms)}/${Math.round(ms.reduce((a, b) => a + b, 0) / ms.length)}/${Math.max(...ms)} ms` : "")
     );
-    after(P);
+    after(ip, t.vrf, ok[0] || r[0]);
   }
   function fping(ip) {
-    const P = probe(ip);
-    const L = [`PING ${ip} (${ip}): 56 data bytes`];
-    if (P.ok)
-      for (let k = 0; k < 5; k++)
-        L.push(
-          `64 bytes from ${ip}: icmp_seq=${k} ttl=${255 - P.path.length} time=${(0.4 + k * 0.07 + P.path.length * 0.1).toFixed(1)} ms`
-        );
-    L.push(
-      "",
-      `--- ${ip} ping statistics ---`,
-      `5 packets transmitted, ${P.ok ? 5 : 0} packets received, ${P.ok ? 0 : 100}% packet loss`
+    const t = table();
+    if (!t) return err("This unit is not in the simulated network");
+    const v = vdomFor(t.n, ip);
+    const r = NetEngine.ping(PKT.net(), t.n.id, ip, { count: 5, vrf: v }),
+      ok = r.filter((x) => x.ok);
+    out(
+      [
+        `PING ${ip} (${ip}): 56 data bytes`,
+        ...ok.map((x, k) => `64 bytes from ${ip}: icmp_seq=${k} ttl=${x.ttl} time=${x.ms}.0 ms`),
+        "",
+        `--- ${ip} ping statistics ---`,
+        `5 packets transmitted, ${ok.length} packets received, ${100 - ok.length * 20}% packet loss`,
+      ].join("\n")
     );
-    if (P.ok) L.push("round-trip min/avg/max = 0.4/0.6/0.9 ms");
-    out(L.join("\n"));
-    after(P);
+    note(`(sim) Sent from VDOM ${v}`);
+    after(ip, v, ok[0] || r[0]);
   }
-  function trace(ip) {
-    const P = probe(ip),
+  function trace(ip, vrf) {
+    const t = table(vrf),
       fw = isFw(CUR);
+    if (!t) return err("% This device is not in the simulated network");
+    if (t.missing) return err(`% VRF ${vrf} does not exist or has no address`);
+    const v = fw ? vdomFor(t.n, ip) : t.vrf;
+    const r = NetEngine.traceroute(PKT.net(), t.n.id, ip, { vrf: v });
     out(
       fw
         ? `traceroute to ${ip} (${ip}), 32 hops max, 3 probe packets per hop, 72 byte packets`
         : `Type escape sequence to abort.\nTracing the route to ${ip}\nVRF info: (vrf in name/id, vrf out name/id)`
     );
-    const H = P.ok ? hops(P) : [];
-    const seen = new Set(),
-      list = H.filter((o) => !seen.has(o) && seen.add(o));
-    let n = 0;
-    for (const o of list) {
-      if (o === CUR) continue;
-      n++;
-      out(
-        ` ${n}  ${o.cfg ? o.cfg.host : o.name} (${o.ip || "?"})  ${n} msec ${n} msec ${n + 1} msec`
-      );
-    }
-    if (P.ok) out(` ${n + 1}  ${ip}  ${n + 1} msec ${n + 1} msec ${n + 2} msec`);
-    else for (let k = 1; k <= 3; k++) out(` ${n + k}  *  *  *`);
-    after(P);
-  }
-  function after(P) {
-    if (P.ok) {
-      if (P.path.length > 1 || P.host) {
-        showPath(P);
-        note(
-          "(sim) Path: " +
-            P.path
-              .map((d) => d.name)
-              .filter((v, k, a) => a.indexOf(v) === k)
-              .join(" → ") +
-            (P.host ? " → " + P.host.name : P.last ? " → " + P.last.name : "")
-        );
-      }
-    } else note("(sim) " + P.why);
+    for (const x of r.hops) out(x.ip ? ` ${x.ttl}  ${x.ip}  ${x.ms} msec ${x.ms} msec ${x.ms} msec` : ` ${x.ttl}  *  *  *`);
+    after(ip, v, r);
   }
 
   /* ---- after every change */
@@ -2118,6 +2104,9 @@ SIMX = (() => {
 
   function syncModels(p) {
     const ports = (p && p.ports) || {};
+    /* the server answers with the whole port as the spreadsheet has it: only the settings somebody
+       changed are news here */
+    const did = new Set((p.changes || []).map((c) => c.device + "|" + c.iface + "|" + c.op));
     for (const o of owners) {
       const sess = o.cfg ? o.cfg.sess : null;
       o.cfg = build(o);
@@ -2134,9 +2123,10 @@ SIMX = (() => {
         }
         const s = ov[k];
         i.shut = s.admin === "down";
-        if (s.mode) i.mode = s.mode;
-        if (s.vlan != null) i.vlan = s.vlan;
-        if (s.mode === "trunk") i.allowed = s.allowed ? new Set(s.allowed) : "all";
+        const ch = (op) => did.has(o.name + "|" + k + "|" + op);
+        if (s.mode && ch("mode")) i.mode = s.mode;
+        if (s.vlan != null && (ch("vlan") || (ch("mode") && s.mode === "access"))) i.vlan = s.vlan;
+        if (ch("allowed") || (ch("mode") && s.mode === "trunk")) i.allowed = s.allowed ? new Set(s.allowed) : "all";
         if (s.ip !== undefined) {
           const bits = String(s.ip || "").split("/");
           i.ip = bits[0] || null;

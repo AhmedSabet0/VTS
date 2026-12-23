@@ -8,7 +8,7 @@
    Shared by the 3D chart (/3d/) and the 2D map (/), so the simulation follows the tab from one
    view to the other. Both pages load this file. */
 const SIMSTORE = (() => {
-  const KEY = "vtsmon.sim.v1";
+  const KEY = "nettwin.sim.v1";
   const LIMIT = 4000; // a guard, not a quota: the server rejects a bigger set as well
 
   /* A reload is a fresh start. The browser says how the page was reached, and only a link or a

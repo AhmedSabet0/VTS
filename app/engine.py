@@ -10,7 +10,7 @@ from . import alerts, config, poller, topo
 from .db import DeviceCfg, HostCfg, Incident, Problem, Sample, Session, Setting, Trend
 from .state import DEFAULT_SETTINGS, SEVERITIES, STATE, now
 
-log = logging.getLogger("vtsmon.engine")
+log = logging.getLogger("nettwin.engine")
 OPEN = {}          # problem key -> Problem id
 _pending_samples = []
 _lock = asyncio.Lock()
