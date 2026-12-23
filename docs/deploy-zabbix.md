@@ -1,4 +1,4 @@
-# Running VTS Monitor on the Zabbix server
+# Running NetTwin on the Zabbix server
 
 This is the deployment note for the real-time build: server push, traps and syslog as the
 instant state signal, and first-run discovery. Everything else about the install (README

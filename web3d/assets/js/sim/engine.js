@@ -819,9 +819,11 @@
     after(f) {
       f.pending--;
       if (f.pending > 0 || f.status !== "progress") return;
-      if ([...this.wait.values()].some((l) => l.some((w) => w.flow === f))) {
+      const held = [...this.wait].find(([, l]) => l.some((w) => w.flow === f));
+      if (held) {
+        const [node, , nh] = held[0].split("|");
         f.status = "fail";
-        f.why = f.why || "No answer to the ARP request, so the PDU was never sent.";
+        f.why = f.why || `${node.split("/").pop()} asked who has ${nh} and nothing in its VLAN answered, so the packet was never sent.`;
       } else if (f.oneWayOk) f.status = "ok";
       else {
         f.status = "fail";

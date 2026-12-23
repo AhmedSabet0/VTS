@@ -177,7 +177,7 @@ const NETMODEL = (() => {
           const r = DATA.ip[k];
           if (!r.ip || phys.has(k) || vmTaken.has(k) || r.site !== e.site.key) continue;
           const o = r.ip.split(".");
-          if (o.slice(0, 3).join(".") === rg[1] && +o[3] >= +rg[2] && +o[3] <= +rg[3] && !ips.includes(r.ip)) {
+          if (o.slice(0, 3).join(".") === rg[1] && +o[3] >= +rg[2] && +o[3] <= +rg[3]) {
             vmTaken.add(k);
             n.alias.push({ name: k, ip: r.ip });
           }

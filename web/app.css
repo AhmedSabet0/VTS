@@ -41,12 +41,12 @@ input[type=checkbox] { width: 16px; height: 16px; }
 .top { display: flex; align-items: center; gap: 18px; padding: 0 16px; height: 50px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .brand { font-weight: 700; font-size: 16px; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 nav { display: flex; gap: 4px; }
-nav a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav a { color: var(--muted); padding: 6px 9px; border-radius: 6px; white-space: nowrap; }
 nav a.on, nav a:hover { color: var(--text); background: var(--panel2); text-decoration: none; }
 .cnt { background: var(--panel2); border-radius: 9px; padding: 0 6px; font-size: 12px; margin-left: 3px; }
 .cnt:empty { display: none; }
 .cnt.red { background: var(--dis); color: #fff; }
-.summary { display: flex; gap: 12px; margin-left: auto; font-size: 13px; }
+.summary { display: flex; gap: 12px; margin-left: auto; font-size: 13px; white-space: nowrap; }
 .summary span b { font-size: 15px; }
 .user { white-space: nowrap; color: var(--muted); }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); margin-left: 4px; }
@@ -254,3 +254,13 @@ table.logs td { vertical-align: top; padding: 4px 8px; }
 /* a device the change set cuts off: amber outline, so it never reads as a live-down device */
 .dev.sim rect { stroke: var(--amber); stroke-dasharray: 5 3; }
 .dev.sim text.sub { fill: var(--amber); }
+
+/* ---------------- header on a laptop screen ---------------- */
+@media (max-width: 1560px) {
+  .top { gap: 10px; }
+  nav { gap: 0; }
+  nav a { padding: 6px 7px; font-size: 13px; }
+  .summary { gap: 8px; font-size: 12px; }
+  #userName { display: none; }
+}
+@media (max-width: 1330px) { .summary { display: none; } .user { margin-left: auto; } }

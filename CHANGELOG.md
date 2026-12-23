@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.0, 2026-12-23
+- **New name: NetTwin** (was VTS Monitor). Pages, image (`nettwin:latest`), binary, log names and cookie follow it, so everybody signs in once more after the upgrade. The PostgreSQL database and user stay `vtsmon`, an existing `vtsmon.db` is still picked up, and the key that encrypts SNMP secrets is unchanged: nothing has to be migrated.
+- **Packet simulator** (`/3d/?view=sim`): simple and complex PDUs, realtime and simulation modes with Back / Play / Forward, an event list with type filters, per-device PDU details (OSI layers with the decision at each one, inbound and outbound headers down to 802.1Q, ARP and the IPsec tunnel), a PDU list with status, reason, periodic PDUs and scenarios, cable cutting, device power, moving a cable to its backup port, host command prompt, firewall rules, live state from the monitor, and a connectivity check over all sites and hosts.
+- **One forwarding engine** (`web3d/assets/js/sim/engine.js`): VLANs and trunks, spanning tree, LACP bundles, switch stacks, FortiGate HA and virtual domains, ARP and MAC learning, OSPF shortest paths with costs, externals and the down bit, tracked statics, OMP path selection, and mpls / private1 tunnels that are up only while the underlay carries them both ways. The 3D packet path and `ping` / `traceroute` in the console now use it too, instead of three separate approximations; the old "Firewall open" switch is gone because the path through the firewall is resolved.
+- Console baseline: ports that face dot1q sub-interfaces are trunks, and the management links between the underlay switches and the edges are routed, as the design needs. The port mapping alone names one VLAN per port.
+- `POST /api/tools/ping`: a real ping from the server, for addresses in the topology only.
+- The remote password is documented (README section 12) and covered by `tests/test_api.py`.
+- Engine tests: `node --test tests/engine.test.mjs`.
+
 ## 3.4.0, 2026-12-16
 - **Server push.** `GET /api/stream` streams the `/api/state` payload over server-sent events the moment `STATE` changes, and both front ends (2D `web/app.js`, 3D `web3d/.../live.js`) read it through `EventSource` instead of polling every 4 s. The poll is kept as the fallback: it takes over when the stream cannot open, when it errors, and when a watchdog sees no frame or ping for 20 s, and it stops again as soon as a frame arrives. The 2D header and the 3D Live card show which one is in use (`stream` / `poll 4 s`).
 - **Traps and syslog change state at once.** A parsed `link_down` / `link_up` / `link_admin_down` now writes the port's `oper` in `STATE` immediately, records that it came from the trap, bumps the version and re-evaluates the engine (coalesced, so a burst costs one or two passes). A reload or shutdown the device announces (`%SYS-5-RELOAD`, `%SYS-2-SHUTDOWN`) marks that device down at once. The pollers stay the authority and overwrite the trap's value on the next pass.

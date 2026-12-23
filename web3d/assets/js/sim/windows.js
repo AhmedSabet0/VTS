@@ -403,8 +403,8 @@ const WIN = (() => {
   /* name or address, the way somebody types it */
   function resolve(s) {
     if (E.ipOk(s)) return s;
-    const x = PKT.find(s, 1)[0];
-    return x && x.name.toLowerCase() === s.toLowerCase() ? x.ip : null;
+    const x = PKT.find(s, 60).find((y) => y.name.toLowerCase() === s.toLowerCase());
+    return x ? x.ip : null;
   }
   function command(n, line) {
     const net = PKT.net(),
@@ -428,7 +428,7 @@ const WIN = (() => {
       const ok = r.filter((x) => x.ok).length;
       return [
         `Pinging ${ip} with 100 bytes of data:`,
-        ...r.map((x) => (x.ok ? `Reply from ${ip}: ${x.ms} device hops, TTL=${x.ttl}` : x.from && x.type !== "reply" ? `Reply from ${x.from}: ${x.type === "time-exceeded" ? "TTL expired in transit" : "destination host unreachable"}.` : "Request timed out.")),
+        ...r.map((x) => (x.ok ? `Reply from ${ip}: bytes=100, ${x.ms} steps there and back, TTL=${x.ttl}` : x.from && x.type !== "reply" ? `Reply from ${x.from}: ${x.type === "time-exceeded" ? "TTL expired in transit" : "destination host unreachable"}.` : "Request timed out.")),
         `    Sent = ${r.length}, received = ${ok}, lost = ${r.length - ok} (${Math.round(((r.length - ok) / r.length) * 100)}% loss)`,
         ...(ok < r.length ? ["    Why: " + r.find((x) => !x.ok).why] : []),
       ];

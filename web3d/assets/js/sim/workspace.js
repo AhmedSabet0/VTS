@@ -16,6 +16,7 @@ const PKT = (() => {
     cold: false,
     live: true,
     labels: false,
+    spare: false,
     trail: true,
     speed: 2,
     playing: false,
@@ -498,6 +499,7 @@ const PKT = (() => {
         while (!run.idle() && guard++ < 200 && ev.length && !ev.some((e) => ST.show.has(e.type))) ev = run.forward();
         if (!ev.length) {
           settle();
+          say(ST.pdus.length ? "Nothing is in flight. Fire a PDU from the list to send it again." : "Nothing is in flight. Pick Simple PDU, then a source and a destination.");
           return false;
         }
         ST.cursor = run.t;
@@ -625,7 +627,7 @@ const PKT = (() => {
       .slice(from)
       .map(
         (e) =>
-          `<tr data-ev="${e.n}" class="${e.t === ST.cursor ? "now" : ""}${ST.selEv === e.n ? " on" : ""}"><td class="n">${(e.t / 1000).toFixed(3)}</td><td>${e.last ? h(shortId(e.last)) : "—"}</td><td>${h(shortId(e.at))}</td><td><button type="button" class="tp" style="--c:${TYPE_COL[e.type]}" data-info="${e.n}" title="Open the PDU at ${h(nodeName(e.at))}">${e.type}</button></td><td class="r ${e.st}">${{ drop: "dropped", accept: "accepted", buffer: "held", origin: "created", forward: "" }[e.st]}</td></tr>`
+          `<tr data-ev="${e.n}" class="${e.t === ST.cursor ? "now" : ""}${ST.selEv === e.n ? " on" : ""}"><td class="n">${(e.t / 1000).toFixed(3)}</td><td title="${e.last ? h(nodeName(e.last)) : ""}">${e.last ? h(shortId(e.last)) : "—"}</td><td title="${h(nodeName(e.at))}">${h(shortId(e.at))}</td><td><button type="button" class="tp" style="--c:${TYPE_COL[e.type]}" data-info="${e.n}" title="Open the PDU at ${h(nodeName(e.at))}">${e.type}</button></td><td class="r ${e.st}">${{ drop: "dropped", accept: "accepted", buffer: "held", origin: "created", forward: "" }[e.st]}</td></tr>`
       )
       .join("");
     root.querySelector("#smEvEmpty").hidden = evs.length > 0;
@@ -636,7 +638,7 @@ const PKT = (() => {
   const shortId = (id) => {
     const n = nodeOf(id);
     if (n && n.role === "host") return n.ep ? n.ep.name : id;
-    return id.replace(/^(DC|CC|BR)-/, "");
+    return id.replace(/^(DC|CC|BR)-/, "").replace("ISMAILIA", "ISM").replace("PORTSAID", "PS");
   };
   function renderPdus() {
     const box = root.querySelector("#smPdu");
@@ -879,6 +881,7 @@ const PKT = (() => {
           <button type="button" id="smLive" class="tg" title="Devices the monitor sees down are down here too">Live state</button>
           <button type="button" id="smCold" class="tg" title="Start with empty ARP and MAC tables, so ARP is part of the capture">Cold start</button>
           <button type="button" id="smLab" class="tg">Port labels</button>
+          <button type="button" id="smBk" class="tg" title="The spare positions in the port mapping, where a cable can be moved">Backup cables</button>
         </div>
         <button type="button" id="smCheck" class="sm-b">Check connectivity</button>
         <button type="button" id="smRestore" class="sm-b" hidden>Restore network</button>
@@ -951,6 +954,7 @@ const PKT = (() => {
     tog("#smLive", "live", () => (readLive(), changed(ST.live ? "Devices the monitor sees down are down here too." : "Live state ignored: everything starts up.")));
     tog("#smCold", "cold", () => (resetRun(), changed(ST.cold ? "ARP and MAC tables are empty: the first packets have to resolve their neighbours." : "Tables are filled, as on a network that is carrying traffic.")));
     tog("#smLab", "labels", () => svg.classList.toggle("labels", ST.labels));
+    tog("#smBk", "spare", () => svg.classList.toggle("spare", ST.spare));
     root.querySelectorAll("[data-type]").forEach((c) =>
       c.addEventListener("change", () => {
         c.checked ? ST.show.add(c.dataset.type) : ST.show.delete(c.dataset.type);
@@ -1058,14 +1062,13 @@ const PKT = (() => {
       const name = it.ep ? it.ep.name : it.dev.name,
         ip = epIp(it.key);
       if (name.toLowerCase().includes(t) || (ip && ip.includes(t))) out.push({ key: it.key, node: it.node, name, ip: ip || "", sub: sites[it.site].title });
-      else {
+      {
         const n = net.nodes.get(it.node);
-        const a = n && n.kind === "host" && (n.alias || []).find((x) => x.name.toLowerCase().includes(t) || x.ip.includes(t));
-        if (a) out.push({ key: it.key, node: it.node, name: a.name, ip: a.ip, sub: "virtual machine on " + name });
+        for (const a of (n && n.kind === "host" && n.alias) || []) if (a.name.toLowerCase().includes(t) || a.ip.includes(t)) out.push({ key: it.key, node: it.node, name: a.name, ip: a.ip, sub: "virtual machine on " + name });
       }
       if (out.length >= max) break;
     }
-    return out;
+    return out.slice(0, max);
   }
   function setRunMode(m) {
     ST.mode = m;
@@ -1094,7 +1097,7 @@ const PKT = (() => {
       renderScen();
       renderEvents();
       renderPdus();
-      for (const [id, k] of [["#smLive", "live"], ["#smCold", "cold"], ["#smLab", "labels"]]) root.querySelector(id).setAttribute("aria-pressed", ST[k]);
+      for (const [id, k] of [["#smLive", "live"], ["#smCold", "cold"], ["#smLab", "labels"], ["#smBk", "spare"]]) root.querySelector(id).setAttribute("aria-pressed", ST[k]);
       controls();
     }
     ST.on = true;
