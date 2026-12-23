@@ -7,7 +7,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const SVGNS = "http://www.w3.org/2000/svg";
 
 let ME = null, TOPO = null, LIVE = null, VERSION = -1, DRILL = null;
-let SELECTED = null, ROUTE = "map", pollTimer = null;
+let SELECTED = null, ROUTE = "map";
 const DEV = {}; // name -> topology device
 const SITE = {};
 
@@ -50,7 +50,9 @@ const siteName = (k) => (SITE[k] && SITE[k].name) || k;
 
 /* ---------------- login ---------------- */
 function showLogin() {
-  clearInterval(pollTimer);
+  stopPolling();
+  if (STREAM.es) { try { STREAM.es.close(); } catch (e) { /* already gone */ } STREAM.es = null; }
+  clearTimeout(STREAM.retry);
   $("#app").classList.add("hidden"); $("#login").classList.remove("hidden");
 }
 $("#loginForm").addEventListener("submit", async (e) => {
@@ -102,9 +104,9 @@ async function start() {
   TOPO.devices.forEach((d) => (DEV[d.name] = d));
   TOPO.sites.forEach((s) => (SITE[s.key] = s));
   layoutMap();
+  await loadSim();
   await poll(true);
-  clearInterval(pollTimer);
-  pollTimer = setInterval(() => poll(false), 4000);
+  startLive();
   route();
 }
 
@@ -112,13 +114,149 @@ async function poll(force) {
   try {
     const s = await api(`/api/state?since=${force ? -1 : VERSION}`);
     if (s.unchanged) return;
-    LIVE = s; VERSION = s.version;
-    renderSummary(); renderBanner();
-    if (ROUTE === "map") updateMap();
-    else if (["problems", "incident", "devices", "hosts"].includes(ROUTE) && !document.activeElement.closest("form, .modal")) route(true);
-    if (SELECTED && !$("#drawer").classList.contains("hidden")) openDevice(SELECTED, true);
+    applyState(s);
   } catch (e) { /* network hiccup: next poll retries */ }
 }
+
+function applyState(s) {
+  LIVE = s; VERSION = s.version;
+  renderSummary(); renderBanner(); renderSimBanner();
+  if (ROUTE === "map") updateMap();
+  else if (["problems", "incident", "devices", "hosts"].includes(ROUTE) && !document.activeElement.closest("form, .modal")) route(true);
+  if (SELECTED && !$("#drawer").classList.contains("hidden")) openDevice(SELECTED, true);
+}
+
+/* ---------------- live updates ----------------
+   The server pushes the same payload as /api/state over /api/stream (server-sent events) the
+   moment STATE changes, so a device going down or a port dropping appears at once instead of
+   at the next 4 s tick. The poll is still there as the fallback: it takes over when the stream
+   cannot open, and a watchdog starts it when a stream goes quiet without saying so (a proxy
+   that buffers, a laptop that slept). */
+const STREAM = { es: null, poll: null, watch: null, retry: null, last: 0 };
+
+function liveSource(text, ok) {
+  const el = $("#liveSrc");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("poll", !ok);
+  el.title = ok ? "Server push: the screen updates the moment the monitor sees a change"
+                : "Server push is down: falling back to polling /api/state every 4 s";
+}
+
+function startPolling() {
+  if (STREAM.poll) return;
+  liveSource("poll 4 s", false);
+  STREAM.poll = setInterval(() => poll(false), 4000);
+}
+
+function stopPolling() {
+  clearInterval(STREAM.poll);
+  STREAM.poll = null;
+}
+
+function connectStream() {
+  if (!("EventSource" in window)) { startPolling(); return; }
+  try {
+    STREAM.es = new EventSource("/api/stream");
+  } catch (e) { startPolling(); return; }
+  const alive = () => { STREAM.last = Date.now(); stopPolling(); liveSource("stream", true); };
+  STREAM.es.addEventListener("state", (e) => {
+    alive();
+    try { applyState(JSON.parse(e.data)); } catch (err) { /* a torn frame: the next one is whole */ }
+  });
+  STREAM.es.addEventListener("ping", alive);
+  STREAM.es.onerror = () => {
+    // Any error: poll until a frame proves the stream is back. EventSource retries a dropped
+    // connection by itself; a refused one (CLOSED) needs a new object after a back-off.
+    startPolling();
+    if (STREAM.es && STREAM.es.readyState === EventSource.CLOSED) reconnectStream();
+  };
+}
+
+function reconnectStream() {
+  clearTimeout(STREAM.retry);
+  if (STREAM.es) { try { STREAM.es.close(); } catch (e) { /* already gone */ } STREAM.es = null; }
+  STREAM.retry = setTimeout(connectStream, 15000);
+}
+
+function startLive() {
+  STREAM.last = Date.now();
+  connectStream();
+  STREAM.watch = setInterval(() => {
+    if (Date.now() - STREAM.last > 20000) {  // no frame and no ping: poll meanwhile, try again
+      startPolling();
+      reconnectStream();
+    }
+  }, 5000);
+}
+
+/* ---------------- the console's change set ----------------
+   It is made in the console on the 3D chart and kept in this browser tab, not on the server: the
+   tab holds it and posts it here, and the answer is the overlay these pages draw. A reload starts
+   from the live network because the tab no longer holds a change set. */
+let SIMDATA = null;
+const SIM = () => SIMDATA;
+async function loadSim() {
+  const rows = SIMSTORE.rows();
+  if (!rows.length) return;
+  try {
+    SIMDATA = await api("/api/sim/evaluate", { method: "POST", body: { changes: rows } });
+  } catch (e) {
+    SIMDATA = null; // a set this build no longer understands: the map shows the live network
+  }
+}
+async function openSimReport() {
+  const rows = SIMSTORE.rows();
+  if (!rows.length) return toast("No change set in this tab");
+  try {
+    const r = await fetch("/api/sim/report", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ changes: rows }),
+    });
+    if (!r.ok) throw new Error(r.statusText);
+    const page = await r.text();
+    const w = window.open("", "_blank");
+    if (!w) return toast("Allow pop-ups for this site to open the report");
+    w.document.open(); w.document.write(page); w.document.close();
+  } catch (e) {
+    toast("Could not build the report: " + e.message);
+  }
+}
+const simLinkKey = (L) => `${L.a}|${L.ap}|${L.b}|${L.bp}`;
+function simWhy(name) {
+  const s = SIM();
+  if (!s || !s.impact) return "";
+  const d = (s.impact.devices_lost || []).find((x) => x.name === name);
+  return d ? d.why || "" : "";
+}
+function renderSimBanner() {
+  const b = $("#simBanner");
+  if (!b) return;
+  const s = SIM();
+  const n = s && s.changes ? s.changes.length : 0;
+  if (!n) {
+    b.classList.add("hidden");
+    b.innerHTML = "";
+    document.body.classList.remove("has-sim");
+    document.documentElement.style.setProperty("--simh", "0px");
+    return;
+  }
+  const imp = s.impact || {};
+  const c = (k) => (imp[k] || []).length;
+  const nd = new Set(s.changes.map((x) => x.device)).size;
+  b.innerHTML = `<b>Simulated</b><span>${n} change${n === 1 ? "" : "s"} on ${nd} device${nd === 1 ? "" : "s"} made in the console. Not a live alarm.</span>
+    <span class="grow">${c("devices_lost")} devices cut off · ${c("hosts_lost")} hosts unreachable · ${c("links_lost")} links down${c("sites_lost") ? ` · ${c("sites_lost")} site offline` : ""}</span>
+    <button type="button" class="btn small" data-simreport="1">Change report</button>`;
+  b.classList.remove("hidden");
+  document.body.classList.add("has-sim");
+  document.documentElement.style.setProperty("--simh", b.offsetHeight + "px");
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-simreport]");
+  if (b) openSimReport();
+});
 
 /* ---------------- header ---------------- */
 function counts() {
@@ -326,9 +464,16 @@ function wireMap() {
 function devStatus(name) {
   if (DRILL && (DRILL.device === name)) return "down";
   if (DRILL && DRILL.isolated_now.includes(name)) return "unreachable";
+  const s = SIM();
+  if (s && (s.devices || []).includes(name)) return "unreachable";
   return (LIVE.devices[name] || {}).status || "unknown";
 }
 function linkState(L) {
+  const s = SIM();
+  if (s && s.link_states) {
+    const st = s.link_states[simLinkKey(L)];
+    if (st) return st;
+  }
   const sa = devStatus(L.a), sb = devStatus(L.b);
   if (["down", "unreachable"].includes(sa) || ["down", "unreachable"].includes(sb)) return "down";
   const pa = ((LIVE.devices[L.a] || {}).ports || {})[L.ap], pb = ((LIVE.devices[L.b] || {}).ports || {})[L.bp];
@@ -349,12 +494,13 @@ function updateMap() {
   activePlans().forEach(({ plan }) => plan.steps.forEach((s) => targets.add(s.to_dev)));
   $$("#devs .dev").forEach((g) => {
     const n = g.dataset.dev, d = LIVE.devices[n] || {}, st = devStatus(n);
-    g.setAttribute("class", `dev ${st}${d.maintenance ? " maint" : ""}${SELECTED === n ? " sel" : ""}${targets.has(n) && st === "up" ? " target" : ""}`);
+    const isSim = !!(SIM() && (SIM().devices || []).includes(n));
+    g.setAttribute("class", `dev ${st}${d.maintenance ? " maint" : ""}${SELECTED === n ? " sel" : ""}${targets.has(n) && st === "up" ? " target" : ""}${isSim ? " sim" : ""}`);
     $(".xm", g).classList.toggle("hidden", st !== "down");
     $(".warnb", g).classList.toggle("hidden", !(st === "up" && probDev.has(n)));
     const m = $("[data-metric]", g);
     m.textContent = st === "down" ? `DOWN ${since(d.last_seen) ? since(d.last_seen) : ""}`.trim()
-      : st === "unreachable" ? `behind ${shortName(d.cause || (DRILL && DRILL.device) || "")}`
+      : st === "unreachable" ? (isSim ? "sim · cut off" : `behind ${shortName(d.cause || (DRILL && DRILL.device) || "")}`)
       : st === "unmonitored" ? "no IP / off" : d.rtt != null ? `${d.rtt} ms${d.cpu != null ? ` · ${Math.round(d.cpu)}% cpu` : ""}` : (d.ip || "");
   });
   $$("#links .lnk").forEach((p) => {
@@ -367,7 +513,8 @@ function updateMap() {
   // site badges: host counts and down sites
   for (const s of TOPO.sites) {
     const hs = TOPO.hosts.filter((h) => h.site === s.key);
-    const down = hs.filter((h) => (LIVE.hosts[h.key] || {}).status === "down").length;
+    const sim = SIM();
+    const down = hs.filter((h) => (LIVE.hosts[h.key] || {}).status === "down" || (sim && (sim.hosts || []).includes(h.key))).length;
     const t = $(`[data-sub="${CSS.escape(s.key)}"]`);
     if (t) t.textContent = `${hs.length} hosts${down ? ` · ${down} down` : ""}`;
     const box = $(`.site[data-site="${CSS.escape(s.key)}"] rect`);
@@ -802,3 +949,6 @@ async function renderSettings() {
 
 /* ---------------- boot ---------------- */
 api("/api/me").then(() => start()).catch(() => showLogin());
+
+/* test hook, the same shape as window.__net in the 3D chart */
+window.__app = { get LIVE() { return LIVE; }, get VERSION() { return VERSION; }, get TOPO() { return TOPO; }, STREAM, poll, applyState };

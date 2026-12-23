@@ -27,7 +27,7 @@
 
 <div id="app" class="hidden">
   <header class="top">
-    <div class="brand"><img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo"> VTS Monitor <span id="demoTag" class="tag demo hidden">DEMO</span></div>
+    <div class="brand"><img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo"> VTS Monitor <span id="demoTag" class="tag demo hidden">DEMO</span> <span id="liveSrc" class="tag" title="live update source">stream</span></div>
     <nav id="nav">
       <a href="/3d/">3D map</a>
       <a href="#/map" data-r="map">2D map</a>
@@ -41,6 +41,7 @@
     <div class="user"><span id="userName"></span> <button class="btn small ghost" id="pwBtn">Password</button> <button class="btn small ghost" id="logoutBtn">Sign out</button></div>
   </header>
   <div id="incBanner" class="inc-banner hidden"></div>
+  <div id="simBanner" class="sim-banner hidden"></div>
   <main id="view"></main>
   <footer class="app-footer">Created by GET Technical team</footer>
 </div>
@@ -49,6 +50,7 @@
 <div id="modal" class="modal hidden"><div class="modal-card" id="modalCard"></div></div>
 <div id="toast" class="toast hidden"></div>
 
+<script src="/static/sim-session.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/analysis.js"></script>
 </body>

@@ -51,6 +51,12 @@ TIMEZONE = os.getenv("TZ", "Africa/Cairo")
 SYSLOG_PORT = int(os.getenv("SYSLOG_PORT", "5514"))  # compose maps 514/udp+tcp to it
 TRAP_PORT = int(os.getenv("TRAP_PORT", "1162"))      # compose maps 162/udp to it
 RCA_INTERVAL = int(os.getenv("RCA_INTERVAL", "20"))
+# First-run discovery (app/discover.py): probe the management addresses in the design and fill
+# the SNMP credentials nobody typed yet. AUTO_SETUP=0 turns it off; SETUP_COMMUNITIES is the
+# candidate list to try, comma separated, in order.
+AUTO_SETUP = _bool("AUTO_SETUP", "1")
+SETUP_COMMUNITIES = [c.strip() for c in os.getenv("SETUP_COMMUNITIES", "").split(",") if c.strip()]
+SETUP_SNMP_PORT = int(os.getenv("SETUP_SNMP_PORT", "161"))
 
 
 def _load_locked_remote_auth():

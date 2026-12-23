@@ -29,7 +29,7 @@ const STEP_TXT = { pending: "To move", moved: "Moved, waiting for link", verifie
 document.body.insertAdjacentHTML(
   "beforeend",
   `<div id="live" class="glass" aria-live="polite">
-    <div class="lv-top"><b>Live</b><span id="lvDemo" hidden>Demo data</span><span id="lvAge"></span></div>
+    <div class="lv-top"><b>Live</b><span id="lvDemo" hidden>Demo data</span><span id="lvSrc" title="live update source">stream</span><span id="lvAge"></span></div>
     <div class="lv-cnt" id="lvCnt"></div>
     <nav class="lv-nav">
       <a href="/#/analysis">Analysis <b id="lvFind"></b></a><a href="/#/map">2D map</a><a href="/#/problems">Problems <b id="lvProb"></b></a><a href="/#/logs">Logs</a><a href="/#/incidents">Incidents</a><a href="/#/devices">Devices</a><a href="/#/hosts">Hosts</a><a href="/#/settings" id="lvSet" hidden>Settings</a><button type="button" id="lvOut">Sign out</button>
@@ -157,6 +157,11 @@ function restoreDev(d) {
   d.body.transparent = d._lv.transparent;
 }
 function linkDown(L) {
+  // the console's change set first: the server says which of the touched links are down
+  if (typeof SIMOV !== "undefined" && SIMOV && SIMOV.linkStates) {
+    const st = SIMOV.linkStates[`${L.a.name}|${L.pa}|${L.b.name}|${L.pb}`];
+    if (st) return st === "down";
+  }
   if (isDown(L.a.name) || isDown(L.b.name)) return true;
   for (const [d, p] of [
     [L.a, L.pa],
@@ -249,6 +254,8 @@ function paint() {
   for (const [s, cls] of badSite) if (s.label) s.label.el.classList.add(cls);
   // cable plans of open incidents
   for (const inc of LV.st.incidents || []) drawPlan(inc);
+  // the console's change set is painted last: it is a simulation laid over the live picture
+  if (typeof SIMOV !== "undefined" && SIMOV && typeof applySim === "function") applySim();
 }
 function endPos(step) {
   const D = devs[step.from_dev];
@@ -458,6 +465,21 @@ renderDevice = function (d) {
   _renderDevice(d);
   LV.incId = null;
   const x = live(d.name);
+  // a simulated change on this device, so the port states below are not mistaken for live ones
+  const sv = typeof SIMOV !== "undefined" && SIMOV && SIMOV.ports ? SIMOV.ports[d.name] : null;
+  if (sv) {
+    const rows = Object.keys(sv).map((k) => {
+      const p = sv[k], bits = [];
+      if (p.admin === "down") bits.push("shut down");
+      if (p.mode) bits.push(p.mode === "access" ? `access VLAN ${p.vlan}` : p.mode);
+      if (p.ip !== undefined) bits.push(p.ip ? `ip ${p.ip}` : "no ip address");
+      return `<div><b>${esc(k)}</b> ${esc(bits.join(", ") || "changed")}</div>`;
+    });
+    pbody.insertAdjacentHTML(
+      "afterbegin",
+      `<div class="sec simdev"><h4>Simulated change on this device</h4><div class="simdevlist">${rows.join("")}</div><button type="button" class="chip" data-simrevert="${esc(d.name)}">Revert this device</button><button type="button" class="chip" data-simopen="1">Impact report</button></div>`
+    );
+  }
   if (!x) return;
   const STX = {
     up: "Up",
@@ -544,38 +566,110 @@ async function poll(force) {
   try {
     const s = await api(`/api/state?since=${force ? -1 : LV.ver}`);
     $("#lvErr").hidden = true;
-    LV.lastOk = Date.now();
     if (s.unchanged) return;
-    LV.ver = s.version;
-    LV.st = s;
-    LV.hostIdx = new Map();
-    const byName = new Map();
-    for (const k in s.hosts) {
-      const [name] = k.split("|");
-      LV.hostIdx.set(k, s.hosts[k]);
-      byName.set(name, byName.has(name) ? null : s.hosts[k]);
-    }
-    for (const [n, h] of byName) if (h && !LV.hostIdx.has(n)) LV.hostIdx.set(n, h);
-    renderBars();
-    paint();
-    // keep an open panel in step with the new data
-    if (panel.classList.contains("open") && !(typeof failState !== "undefined" && failState)) {
-      if (LV.incId != null) {
-        if ((s.incidents || []).some((i) => i.id === LV.incId)) {
-          const top = pbody.scrollTop;
-          showIncident(LV.incId, null, true);
-          pbody.scrollTop = top;
-        }
-      } else if (current && current.net && current.ports) {
-        const top = pbody.scrollTop;
-        renderDevice(current);
-        pbody.scrollTop = top;
-      }
-    }
+    applyState(s);
   } catch (e) {
     if (e.message !== "Login required") $("#lvErr").hidden = false;
   }
 }
+
+function applyState(s) {
+  LV.lastOk = Date.now();  // the card's "updated Ns ago" follows the stream as well as the poll
+  LV.ver = s.version;
+  LV.st = s;
+  LV.hostIdx = new Map();
+  const byName = new Map();
+  for (const k in s.hosts) {
+    const [name] = k.split("|");
+    LV.hostIdx.set(k, s.hosts[k]);
+    byName.set(name, byName.has(name) ? null : s.hosts[k]);
+  }
+  for (const [n, h] of byName) if (h && !LV.hostIdx.has(n)) LV.hostIdx.set(n, h);
+  renderBars();
+  paint();
+  // keep an open panel in step with the new data
+  if (panel.classList.contains("open") && !(typeof failState !== "undefined" && failState)) {
+    if (typeof SIMX !== "undefined" && SIMX.simView && SIMX.simView()) {
+      const top = pbody.scrollTop;
+      SIMX.renderImpact();
+      pbody.scrollTop = top;
+    } else if (LV.incId != null) {
+      if ((s.incidents || []).some((i) => i.id === LV.incId)) {
+        const top = pbody.scrollTop;
+        showIncident(LV.incId, null, true);
+        pbody.scrollTop = top;
+      }
+    } else if (current && current.net && current.ports) {
+      const top = pbody.scrollTop;
+      renderDevice(current);
+      pbody.scrollTop = top;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- server push
+   /api/stream is the same payload as /api/state, sent the moment STATE changes, so a device
+   going down shows up here at once instead of at the next 4 s poll. The poll stays as the
+   fallback: it takes over when the stream cannot open, and a watchdog starts it when a stream
+   goes quiet without saying so (a buffering proxy, a slept laptop). */
+const STREAM = { es: null, poll: null, watch: null, retry: null, last: 0 };
+
+function liveSource(text, ok) {
+  const el = document.getElementById("lvSrc");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("poll", !ok);
+  el.title = ok ? "Server push: the chart updates the moment the monitor sees a change"
+                : "Server push is down: falling back to polling /api/state every 4 s";
+}
+
+function startPolling() {
+  if (STREAM.poll) return;
+  liveSource("poll 4 s", false);
+  STREAM.poll = setInterval(() => poll(false), 4000);
+}
+
+function stopPolling() {
+  clearInterval(STREAM.poll);
+  STREAM.poll = null;
+}
+
+function connectStream() {
+  if (!("EventSource" in window)) { startPolling(); return; }
+  try {
+    STREAM.es = new EventSource("/api/stream");
+  } catch (e) { startPolling(); return; }
+  const alive = () => { STREAM.last = Date.now(); stopPolling(); liveSource("stream", true); };
+  STREAM.es.addEventListener("state", (e) => {
+    alive();
+    try { applyState(JSON.parse(e.data)); } catch (err) { /* a torn frame: the next one is whole */ }
+  });
+  STREAM.es.addEventListener("ping", alive);
+  STREAM.es.onerror = () => {
+    // Any error: poll until a frame proves the stream is back. EventSource retries a dropped
+    // connection by itself; a refused one (CLOSED) needs a new object after a back-off.
+    startPolling();
+    if (STREAM.es && STREAM.es.readyState === EventSource.CLOSED) reconnectStream();
+  };
+}
+
+function reconnectStream() {
+  clearTimeout(STREAM.retry);
+  if (STREAM.es) { try { STREAM.es.close(); } catch (e) { /* already gone */ } STREAM.es = null; }
+  STREAM.retry = setTimeout(connectStream, 15000);
+}
+
+function startLive() {
+  STREAM.last = Date.now();
+  connectStream();
+  STREAM.watch = setInterval(() => {
+    if (Date.now() - STREAM.last > 20000) {  // no frame and no ping: poll meanwhile, try again
+      startPolling();
+      reconnectStream();
+    }
+  }, 5000);
+}
+
 setInterval(() => {
   if (LV.lastOk) $("#lvAge").textContent = "updated " + ago(new Date(LV.lastOk).toISOString()) + " ago";
   // pulse the rings of failed devices
@@ -590,6 +684,6 @@ setInterval(() => {
     return;
   }
   await poll(true);
-  LV.timer = setInterval(() => poll(false), 4000);
+  startLive();
 })();
-window.__live = { LV, poll, paint, showIncident };
+window.__live = { LV, poll, paint, showIncident, STREAM };

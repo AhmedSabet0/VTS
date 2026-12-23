@@ -158,3 +158,6 @@ Session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # The console's change set is not stored any more: it lives in the browser tab that made
+        # it. A database written by the previous build still carries the table it used, so drop it.
+        await conn.exec_driver_sql("DROP TABLE IF EXISTS sim_changes")

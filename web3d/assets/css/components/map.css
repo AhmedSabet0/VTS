@@ -19,6 +19,23 @@ body.is-map #tBackup {
 body.is-map .mapOnly {
   display: inline-block;
 }
+#mlead {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+#mlead line {
+  stroke: rgba(27, 39, 51, 0.38);
+  stroke-width: 1;
+}
+#mlead circle {
+  fill: #fff;
+  stroke: rgba(27, 39, 51, 0.55);
+  stroke-width: 1;
+}
 .ml {
   position: absolute;
   left: 0;
@@ -31,28 +48,34 @@ body.is-map .mapOnly {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px 3px 5px;
-  background: rgba(255, 255, 255, 0.94);
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  background: rgba(255, 255, 255, 0.95);
   color: #1b2733;
-  border: 1px solid rgba(27, 39, 51, 0.22);
-  border-radius: 4px;
-  font-size: 11.5px;
+  border: 1px solid rgba(27, 39, 51, 0.18);
+  border-radius: 3px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 1.2;
-  box-shadow: 0 1px 2px rgba(27, 39, 51, 0.16);
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  box-shadow: 0 1px 2px rgba(27, 39, 51, 0.12);
   cursor: pointer;
 }
+.ml-site span {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ml-site .st {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--st, #8a96a3);
   flex: none;
 }
 .ml-site svg {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   flex: none;
   fill: none;
   stroke: #445261;
@@ -69,22 +92,22 @@ body.is-map .mapOnly {
   color: #a1221a;
 }
 .ml-dc {
-  font-size: 12.5px;
-  padding: 4px 9px 4px 6px;
+  font-size: 11.5px;
+  padding: 3px 8px 3px 5px;
 }
 .ml-water {
   color: #3f7aa1;
   font-style: italic;
-  font-size: 13px;
-  letter-spacing: 0.04em;
-  text-shadow: 0 0 3px rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-shadow: 0 0 3px rgba(255, 255, 255, 0.75);
 }
 .ml-small {
-  font-size: 11px;
+  font-size: 10.5px;
 }
 .ml-town {
   color: #3b4550;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
   text-shadow:
     0 0 2px #fff,
@@ -92,14 +115,15 @@ body.is-map .mapOnly {
     0 0 4px #fff;
 }
 .ml-minor {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 400;
   color: #5d6b7a;
 }
 .ml-region {
   color: #a59c86;
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: pre;
 }
 body.is-map .dock ul {
@@ -257,9 +281,10 @@ button.mrow:hover {
 #zoomFade.on {
   opacity: 1;
 }
+/* sits at the foot of the view: the top of a site view belongs to its device labels */
 #isoBar {
   position: fixed;
-  top: 124px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
@@ -276,6 +301,17 @@ button.mrow:hover {
 }
 #isoBar[hidden] {
   display: none;
+}
+/* the panel owns the right edge: centre the bar over the map area it leaves */
+body:has(#panel.open) #isoBar {
+  left: calc((100vw - 156px) / 2);
+  max-width: calc(100vw - 620px);
+}
+@media (max-width: 900px) {
+  body:has(#panel.open) #isoBar {
+    left: 50%;
+    max-width: calc(100vw - 24px);
+  }
 }
 #isoBack {
   border: 1px solid var(--canal);
@@ -306,4 +342,22 @@ button.mrow:hover {
   #zoomFade {
     transition: none;
   }
+}
+
+/* a site the console's change set reaches: amber dashed ring, so it never reads as a live alarm */
+.ml-site[data-sim="1"] {
+  box-shadow:
+    0 0 0 2px #ffc857,
+    0 1px 2px rgba(27, 39, 51, 0.12);
+}
+.ml-site[data-sim="1"]::after {
+  content: "sim";
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #7a5200;
+  background: #ffe9b8;
+  border-radius: 2px;
+  padding: 0 3px;
+  margin-left: 2px;
 }

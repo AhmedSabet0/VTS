@@ -115,8 +115,18 @@ function setMode(m) {
   $("#tBackup").style.display = m === "physical" ? "" : "none";
   labelsDirty = true;
   clearHL();
-  if (innerWidth > 860) $("#rail").style.bottom = $(".dock").offsetHeight + 26 + "px";
+  syncDock();
+  // the console's change set is painted on whichever view is on screen, logical included
+  if (typeof applySim === "function") applySim();
 }
+// the legend dock changes height with the view (and with the window): the sites rail
+// is sized from it so the two cards never overlap
+function syncDock() {
+  const d = $(".dock");
+  document.documentElement.style.setProperty("--dockH", (d ? d.offsetHeight : 0) + "px");
+}
+if (window.ResizeObserver) new ResizeObserver(syncDock).observe($(".dock"));
+syncDock();
 const flowG = new THREE.Group();
 scene.add(flowG);
 const packet = new THREE.Mesh(

@@ -232,8 +232,13 @@ const MAP = (() => {
   const mlab = document.createElement("div");
   mlab.id = "mlabels";
   document.body.insertBefore(mlab, $("#tip"));
+  // leader lines: the label sits clear of the model and a hairline ties it back
+  const lead = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  lead.id = "mlead";
+  lead.setAttribute("aria-hidden", "true");
+  mlab.appendChild(lead);
   const mLabels = [];
-  function mLabel(cls, html, pos, prio, onClick, side) {
+  function mLabel(cls, html, pos, prio, onClick, side, kind, mark) {
     const el = document.createElement(onClick ? "button" : "div");
     el.className = "ml " + cls;
     el.innerHTML = html;
@@ -243,7 +248,27 @@ const MAP = (() => {
       el.addEventListener("click", onClick);
     }
     mlab.appendChild(el);
-    const L = { el, pos, prio, side: side || 0, w: 0, h: 0, vis: false };
+    const L = {
+      el,
+      pos,
+      prio,
+      side: side || 0,
+      w: 0,
+      h: 0,
+      vis: false,
+      kind: kind || "place",
+      mark: mark || null,
+      seq: mLabels.length,
+      line: null,
+      dot: null,
+    };
+    if (L.kind === "site") {
+      L.line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      L.dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      L.dot.setAttribute("r", "1.8");
+      lead.appendChild(L.line);
+      lead.appendChild(L.dot);
+    }
     mLabels.push(L);
     return L;
   }
@@ -259,6 +284,9 @@ const MAP = (() => {
       esc(p.name),
       proj(p.lat, p.lon, 0.5),
       p.water ? 1 : p.region ? 1 : p.minor ? 2 : 3,
+      null,
+      0,
+      "place",
     );
   const ICON = {
     radar: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 15V7M5 15l3-8 3 8M2.5 5.2 13.5 3.8" /><circle cx="8" cy="4.5" r="1.1" /></svg>`,
@@ -635,7 +663,10 @@ const MAP = (() => {
       kind === "dc" ? 9 : kind === "radar" ? 6 : 4,
       () => select(s),
       gs.bank === "E" ? 1 : -1,
+      "site",
+      M,
     );
+    M.label.el.title = s.title;
     M.labelH = M.top * 0.7;
     marks[k] = M;
   }
@@ -688,6 +719,7 @@ const MAP = (() => {
   /* ------------------------------------------------------------ status */
   function siteStatus(s) {
     if (!LV.st) return "none";
+    const sim = typeof SIMOV !== "undefined" ? SIMOV : null;
     let known = false,
       bad = false,
       warn = false;
@@ -697,14 +729,24 @@ const MAP = (() => {
       if (!x) continue;
       known = true;
       if (x.status === "down" || x.status === "unreachable") bad = true;
+      // a device the console's change set cuts off reads the same on the map as on the chart
+      if (sim && sim.devices.has(d.name)) bad = true;
     }
     for (const e of s.endpoints) {
       const h = hostState(e);
       if (!h) continue;
       known = true;
       if (h === "down") warn = true;
+      if (sim && sim.hosts.has(e.name + "|" + (e.ip || ""))) warn = true;
     }
     return bad ? "bad" : warn ? "warn" : known ? "ok" : "none";
+  }
+  /* is this site touched by the console's change set (as opposed to a live alarm)? */
+  function siteSim(s) {
+    const sim = typeof SIMOV !== "undefined" ? SIMOV : null;
+    if (!sim) return false;
+    if (s.devices.some((d) => sim.devices.has(d.name))) return true;
+    return s.endpoints.some((e) => sim.hosts.has(e.name + "|" + (e.ip || "")));
   }
   function refresh() {
     for (const k in marks) {
@@ -715,6 +757,8 @@ const MAP = (() => {
       if (M.beacon) M.beacon.material.color.setHex(ST_COL[st]);
       M.label.el.style.setProperty("--st", css(ST_COL[st]));
       M.label.el.dataset.st = st;
+      if (siteSim(M.s)) M.label.el.dataset.sim = "1";
+      else delete M.label.el.dataset.sim;
     }
     for (const w of wanLines) {
       const down = LV.st && w.links.every((L) => linkDown(L));
@@ -1115,64 +1159,176 @@ const MAP = (() => {
     }
     sunM.target.position.copy(controls.target);
     sunM.position.copy(controls.target).add(new THREE.Vector3(40, 90, 30));
+    // the WAN bundle is overview furniture: it fades away as the camera moves in,
+    // so it never crosses the towers and the labels of a close-up
+    const wanA = state.wanOn ? 1 : Math.max(0, Math.min(1, (far - 45) / 55));
+    for (const wl of wanLines) wl.line.material.opacity = 0.75 * wanA;
     acc += dt;
     if (acc > 2) {
       acc = 0;
       refresh();
     }
-    // labels: project, then drop ones that would overlap a more important one
+    // labels: keep each pill clear of the model it names, of the other models,
+    // of the fixed chrome and of the viewport edge, then of the labels already placed
     const w = innerWidth,
       h = innerHeight;
+    const hud = hudBoxes();
+    const boxes = [];
+    for (const k in marks) {
+      const b = screenBox(marks[k]);
+      if (b) boxes.push(b);
+    }
     const placed = [];
-    const order = mLabels.slice().sort((a, b) => b.prio - a.prio);
+    const order = mLabels.slice().sort((a, b) => b.prio - a.prio || a.seq - b.seq);
+    const farOff = far < 70; // place names belong to the overview, not to a close-up
     for (const L of order) {
       pv.copy(L.pos).project(camera);
-      let on =
-        pv.z < 1 && pv.x > -1.05 && pv.x < 1.05 && pv.y > -1.05 && pv.y < 1.05;
-      if (L.prio === 1 && far < 30 && !L.el.classList.contains("ml-small"))
-        on = false;
-      if (L.prio === 2 && far > 420) on = false;
-      let x = 0,
-        y = 0,
-        r = null;
-      if (on) {
-        x = ((pv.x + 1) / 2) * w;
+      let on = pv.z < 1 && Math.abs(pv.x) < 1.15 && Math.abs(pv.y) < 1.15;
+      if (!on || (L.kind === "place" && farOff) || (L.prio === 2 && far > 420)) {
+        hideLabel(L);
+        continue;
+      }
+      const x = ((pv.x + 1) / 2) * w,
         y = ((1 - pv.y) / 2) * h;
-        if (!L.w) {
-          L.el.style.display = "";
-          L.w = L.el.offsetWidth || 80;
-          L.h = L.el.offsetHeight || 18;
-        }
-        const g = 12;
-        r =
-          L.side > 0
-            ? [x + g, y - L.h / 2, x + g + L.w, y + L.h / 2]
-            : L.side < 0
-              ? [x - g - L.w, y - L.h / 2, x - g, y + L.h / 2]
-              : [x - L.w / 2, y - L.h / 2, x + L.w / 2, y + L.h / 2];
-        for (const q of placed)
-          if (
-            r[0] < q[2] + 4 &&
-            r[2] > q[0] - 4 &&
-            r[1] < q[3] + 2 &&
-            r[3] > q[1] - 2
-          ) {
-            on = false;
-            break;
-          }
-        if (on) placed.push(r);
+      if (!L.w) {
+        L.el.style.display = "";
+        L.w = L.el.offsetWidth || 80;
+        L.h = L.el.offsetHeight || 18;
       }
-      if (on) {
-        L.el.style.transform = `translate(${r[0].toFixed(1)}px,${r[1].toFixed(1)}px)`;
-        if (!L.vis) {
-          L.el.style.display = "";
-          L.vis = true;
-        }
-      } else if (L.el.style.display !== "none") {
-        L.el.style.display = "none";
-        L.vis = false;
+      const b = L.mark ? boxes.find((q) => q.m === L.mark) : null;
+      const cands = b ? siteCands(L, b) : placeCands(L, x, y);
+      let rect = null,
+        anchor = null;
+      for (const c of cands) {
+        const r = clampRect(c, L, w, h);
+        if (!r) continue;
+        if (hitsAny(r, placed, 3) || hitsBoxes(r, boxes, L.mark) || hitsAny(r, hud, 2)) continue;
+        rect = r;
+        anchor = b;
+        break;
       }
+      if (!rect) {
+        hideLabel(L);
+        continue;
+      }
+      placed.push(rect);
+      L.el.style.transform = `translate(${rect[0].toFixed(1)}px,${rect[1].toFixed(1)}px)`;
+      if (!L.vis) {
+        L.el.style.display = "";
+        L.vis = true;
+      }
+      if (L.line) drawLeader(L, rect, anchor);
     }
+  }
+
+  /* ------------------------------------------------------------ label geometry */
+  const _bp = new THREE.Vector3();
+  // the model's silhouette on screen: base centre, width and height in pixels
+  function screenBox(M) {
+    const d = camera.position.distanceTo(M.pos);
+    if (!M.label || d < 0.5) return null;
+    _bp.copy(M.pos).project(camera);
+    if (_bp.z >= 1) return null;
+    const cx = ((_bp.x + 1) / 2) * innerWidth,
+      cy = ((1 - _bp.y) / 2) * innerHeight;
+    const ppu = innerHeight / 2 / (Math.tan((camera.fov * Math.PI) / 360) * d);
+    // a little wider than the footprint: antennae and roof plant stick out past it
+    const hw = Math.max(3, M.foot * M.scale * ppu * 1.12 + 2),
+      hh = Math.max(4, M.top * M.scale * ppu * 1.04);
+    return { m: M, cx, x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy };
+  }
+  function siteCands(L, b) {
+    const g = 7,
+      mid = (b.y0 + b.y1) / 2 - L.h / 2;
+    const right = [b.x1 + g, mid, b.x1 + g + L.w, mid + L.h];
+    const left = [b.x0 - g - L.w, mid, b.x0 - g, mid + L.h];
+    const above = [b.cx - L.w / 2, b.y0 - g - L.h, b.cx + L.w / 2, b.y0 - g];
+    const lowR = [b.x1 + g, b.y0 - L.h / 2, b.x1 + g + L.w, b.y0 + L.h / 2];
+    const lowL = [b.x0 - g - L.w, b.y0 - L.h / 2, b.x0 - g, b.y0 + L.h / 2];
+    const below = [b.cx - L.w / 2, b.y1 + g, b.cx + L.w / 2, b.y1 + g + L.h];
+    return L.side > 0
+      ? [right, above, left, lowR, lowL, below]
+      : [left, above, right, lowL, lowR, below];
+  }
+  function placeCands(L, x, y) {
+    const g = 7;
+    return [
+      [x - L.w / 2, y - L.h / 2, x + L.w / 2, y + L.h / 2],
+      [x + g, y - L.h / 2, x + g + L.w, y + L.h / 2],
+      [x - g - L.w, y - L.h / 2, x - g, y + L.h / 2],
+      [x - L.w / 2, y - g - L.h, x + L.w / 2, y - g],
+    ];
+  }
+  // keep the whole pill on screen: slide it in from the edge instead of clipping it
+  function clampRect(c, L, w, h) {
+    if (L.w > w - 12 || L.h > h - 12) return null;
+    const x0 = Math.min(Math.max(c[0], 6), w - 6 - L.w);
+    const y0 = Math.min(Math.max(c[1], 6), h - 6 - L.h);
+    return [x0, y0, x0 + L.w, y0 + L.h];
+  }
+  function hitsAny(r, list, pad) {
+    for (const q of list)
+      if (r[0] < q[2] + pad && r[2] > q[0] - pad && r[1] < q[3] + pad && r[3] > q[1] - pad)
+        return true;
+    return false;
+  }
+  function hitsBoxes(r, boxes, own) {
+    for (const q of boxes) {
+      if (q.m === own) continue;
+      if (r[0] < q.x1 + 2 && r[2] > q.x0 - 2 && r[1] < q.y1 + 2 && r[3] > q.y0 - 2) return true;
+    }
+    return false;
+  }
+  function hideLabel(L) {
+    if (L.el.style.display !== "none") {
+      L.el.style.display = "none";
+      L.vis = false;
+    }
+    if (L.line) {
+      L.line.setAttribute("x1", 0);
+      L.line.setAttribute("x2", 0);
+      L.dot.setAttribute("cx", -10);
+    }
+  }
+  // hairline from the pill to the model edge it belongs to
+  function drawLeader(L, r, b) {
+    if (!b) return;
+    const ax = r[0] >= b.x1 ? b.x1 : r[2] <= b.x0 ? b.x0 : b.cx;
+    const ay = Math.min(b.y1, Math.max(b.y0, (r[1] + r[3]) / 2));
+    const lx = r[0] >= b.x1 ? r[0] : r[2] <= b.x0 ? r[2] : (r[0] + r[2]) / 2;
+    const ly = Math.min(r[3] - 4, Math.max(r[1] + 4, ay));
+    const dx = lx - ax,
+      dy = ly - ay;
+    const show = Math.abs(dx) + Math.abs(dy) > 3;
+    L.line.setAttribute("x1", ax.toFixed(1));
+    L.line.setAttribute("y1", ay.toFixed(1));
+    L.line.setAttribute("x2", show ? lx.toFixed(1) : ax.toFixed(1));
+    L.line.setAttribute("y2", show ? ly.toFixed(1) : ay.toFixed(1));
+    L.line.style.display = show ? "" : "none";
+    L.dot.setAttribute("cx", ax.toFixed(1));
+    L.dot.setAttribute("cy", ay.toFixed(1));
+  }
+  // the fixed chrome: labels never sit under a panel, the rail or the legend
+  const HUD_SEL = ["#brand", "#search", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar"];
+  let hudCache = [],
+    hudAt = -1e9;
+  function hudBoxes() {
+    const t = performance.now();
+    if (t - hudAt < 500) return hudCache;
+    hudAt = t;
+    hudCache = [];
+    for (const sel of HUD_SEL) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      if (el.id === "isoBar" && el.hidden) continue;
+      if (el.id === "panel" && !el.classList.contains("open")) continue;
+      const st = getComputedStyle(el);
+      if (st.display === "none" || st.visibility === "hidden" || +st.opacity < 0.05) continue;
+      const q = el.getBoundingClientRect();
+      if (q.width < 1 || q.height < 1) continue;
+      hudCache.push([q.left, q.top, q.right, q.bottom]);
+    }
+    return hudCache;
   }
 
   function hitTest() {
@@ -1230,6 +1386,7 @@ const MAP = (() => {
     home,
     refresh,
     proj,
+    hudBoxes,
   };
 })();
 
@@ -1253,7 +1410,9 @@ if (MAP) {
   const fade = (on) => shade.classList.toggle("on", on);
 
   function isolate(s) {
-    const keep = new Set([s.group, grid, hl, ring, packet]);
+    /* the map's site-state ring is scaled for the whole canal: inside a site it
+       lands as a stray disc behind the devices, so it stays out of this view */
+    const keep = new Set([s.group, grid, hl, packet]);
     for (const L of links)
       if (L.obj && L.a.site === s && L.b.site === s) keep.add(L.obj);
     ISO.saved = [];
@@ -1262,7 +1421,9 @@ if (MAP) {
       o.visible = false;
       ISO.saved.push(o);
     }
-    const mine = new Set([s.label, ...s.devices.map((d) => d.label)]);
+    // the bar above already says "Inside <site>": the floating site label would only
+    // collide with it, so the isolated view keeps the device labels alone
+    const mine = new Set(s.devices.map((d) => d.label));
     for (const L of labelList) L.isoHide = !mine.has(L);
     ISO.s = s;
     document.body.classList.add("is-site");

@@ -221,6 +221,42 @@ async def evaluate():
         await flush_samples()
 
 
+_eval_task = None
+_eval_dirty = False
+
+
+def schedule_evaluate(delay=0.2):
+    """Re-evaluate soon, because an event changed something in STATE.
+
+    Events arrive in bursts (a flapping link, a switch losing eight ports at once), so the
+    calls are coalesced: one pending evaluation, and if more events land while it runs, one
+    more afterwards. That keeps a burst at two passes instead of one per event.
+    """
+    global _eval_task, _eval_dirty
+    if _eval_task is not None and not _eval_task.done():
+        _eval_dirty = True
+        return _eval_task
+
+    async def _run():
+        global _eval_task, _eval_dirty
+        try:
+            await asyncio.sleep(delay)
+            _eval_dirty = False
+            await evaluate()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("evaluation after an event")
+        finally:
+            _eval_task = None
+            if _eval_dirty:
+                schedule_evaluate(delay)
+
+    _eval_dirty = False
+    _eval_task = asyncio.create_task(_run())
+    return _eval_task
+
+
 async def _evaluate():
     T = topo.TOPO
     want = {}   # key -> (obj, site, severity, title, suppressed_by)

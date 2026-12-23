@@ -2,16 +2,17 @@
 
 import asyncio
 import datetime as dt
+import json
 import logging
 import os
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy import desc, select
 
-from . import agent, alerts, config, crypto, engine, logs, passwords, poller, rca, remote_auth, sdwan, topo
+from . import agent, alerts, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo
 from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, Session, Setting, Trend, User, init_db
 from .state import STATE, now
 
@@ -41,6 +42,7 @@ async def startup():
     for coro in (engine.ping_loop(), engine.snmp_loop(), engine.host_loop(), engine.retention_loop(),
                  logs.flush_loop(), sdwan.sdwan_loop(), rca.rca_loop(), agent.worker()):
         TASKS.append(asyncio.create_task(coro))
+    TASKS.append(asyncio.create_task(discover.first_run()))
     log.info("VTS Monitor ready: %d devices, %d hosts%s", len(topo.TOPO.devices), len(topo.TOPO.hosts),
              " (DEMO MODE)" if config.DEMO_MODE else "")
 
@@ -147,8 +149,12 @@ def device_live(name):
     ports = {}
     for p, v in ds.get("ports", {}).items():
         if v.get("matched"):
-            ports[p] = {k: (round(v[k], 1) if isinstance(v.get(k), float) else v.get(k))
-                        for k in ("oper", "admin", "in_bps", "out_bps", "util", "err_rate", "speed", "ifName") if k in v}
+            rec = {k: (round(v[k], 1) if isinstance(v.get(k), float) else v.get(k))
+                   for k in ("oper", "admin", "in_bps", "out_bps", "util", "err_rate", "speed", "ifName") if k in v}
+            if v.get("oper_src"):  # set when a trap moved this port, before SNMP could read it
+                rec["oper_src"] = v["oper_src"]
+                rec["oper_at"] = v["oper_at"].isoformat() if hasattr(v.get("oper_at"), "isoformat") else None
+            ports[p] = rec
     out = {k: ds.get(k) for k in ("status", "cause", "rtt", "loss", "cpu", "mem", "uptime", "snmp_ok", "snmp_error",
                                     "sysname", "sysdescr", "ports_matched", "ha_members", "ha_sync")}
     for k in ("rtt", "cpu", "mem", "loss"):
@@ -166,6 +172,11 @@ def device_live(name):
 async def live_state(since: int = -1, u=Depends(current_user)):
     if since == STATE.version:
         return {"version": STATE.version, "unchanged": True}
+    return await state_payload()
+
+
+async def state_payload():
+    """The whole live picture. One builder, so the poll and the stream can never disagree."""
     T = topo.TOPO
     async with Session() as s:
         probs = (await s.execute(select(Problem).where(Problem.ended.is_(None))
@@ -183,6 +194,41 @@ async def live_state(since: int = -1, u=Depends(current_user)):
         "findings": [{"id": f.get("id"), "kind": f["kind"], "severity": f["severity"], "title": f["title"], "root": f["root"],
                       "site": f["site"], "links": f["detail"].get("links", [])} for f in rca.CACHE.values()],
     }
+
+
+@app.get("/api/stream")
+async def stream(request: Request, u=Depends(current_user)):
+    """Server-sent events: the /api/state payload the moment STATE changes.
+
+    One frame on connect, then one per version bump, and a ping every 15 s so a proxy keeps
+    the connection open and the browser can tell a quiet network from a dead stream. The
+    browser still polls /api/state as a fallback if this never connects or drops for good.
+    """
+    async def frames():
+        yield "retry: 2000\n\n"
+        last = None
+        ev = STATE.watch()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                if STATE.version != last:
+                    body = json.dumps(await state_payload(), default=str)
+                    last = STATE.version
+                    yield f"event: state\ndata: {body}\n\n"
+                    continue
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield f"event: ping\ndata: {json.dumps({'version': STATE.version, 'time': now().isoformat()})}\n\n"
+                finally:
+                    STATE.unwatch(ev)
+                    ev = STATE.watch()
+        finally:
+            STATE.unwatch(ev)
+
+    return StreamingResponse(frames(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-store", "Connection": "keep-alive", "X-Accel-Buffering": "no"})
 
 
 def iso(t):
@@ -322,6 +368,49 @@ async def what_if_text(name: str, u=Depends(current_user)):
     if name not in T.devices:
         raise HTTPException(404)
     return Response(alerts.plan_text(T.plan(name), T), media_type="text/plain; charset=utf-8")
+
+
+# ---------------- simulated configuration change set ----------------
+# A change made in the console never leaves the browser tab that made it: the console sends the
+# whole change set with each request, these two routes evaluate the topology with it in place and
+# answer with the overlay, the impact and the report. Nothing is written: no row, no audit entry,
+# no cache. There is therefore nothing to load at start-up and nothing to clear afterwards, and a
+# reload starts from the live design because the tab no longer has a change set to send.
+def _sim_rows(body, u):
+    try:
+        return sim.parse((body or {}).get("changes"), u.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/sim/evaluate")
+async def post_sim_evaluate(body: dict | None = None, u=Depends(current_user)):
+    """The overlay and the impact of a change set that lives in the caller's tab."""
+    return sim.build_payload(_sim_rows(body, u))
+
+
+@app.post("/api/sim/report")
+async def post_sim_report(body: dict | None = None, u=Depends(current_user)):
+    """The printable report of that same change set, rendered for the tab that holds it."""
+    page = sim.report_html(_sim_rows(body, u))
+    return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+# ---------------- first-run setup ----------------
+@app.get("/api/setup/status")
+async def setup_status(u=Depends(current_user)):
+    """What the last discovery found: what answered, what was filled, what did not answer."""
+    return discover.status()
+
+
+@app.post("/api/setup/discover")
+async def setup_discover(u=Depends(admin)):
+    """Probe the management addresses again, now. Fills only what is still unconfigured."""
+    if discover.running():
+        return {"ok": False, "running": True, "message": "a discovery run is already going"}
+    asyncio.create_task(discover.run(trigger="manual"))
+    await audit(u, "setup.discover", "manual")
+    return {"ok": True, "running": True}
 
 
 # ---------------- devices ----------------
@@ -620,7 +709,8 @@ async def log_stats(u=Depends(current_user)):
     return {"received": logs.STATS["received"], "dropped": logs.STATS["dropped"], "unknown_sources": logs.STATS["unknown_src"],
             "by_source": dict(logs.STATS["by_source"]), "last_hour": len(last),
             "top_devices": sorted(by_dev.items(), key=lambda x: -x[1])[:10], "by_type": by_type,
-            "syslog_port": config.SYSLOG_PORT, "trap_port": config.TRAP_PORT}
+            "syslog_port": config.SYSLOG_PORT, "trap_port": config.TRAP_PORT,
+            "receivers": logs.RECV}
 
 
 def finding_json(r, full=False):

@@ -300,9 +300,12 @@ function buildSite(s) {
             ? `<small>${esc(d.hw.model.split(" ")[0])} · ${d.hw.total}p</small>`
             : "") +
           (d.ip ? `<small>${esc(d.ip)}</small>` : ""),
-        d.pos.clone().add(new THREE.Vector3(0, 1.1, 0)),
+        // clear of the body: at an oblique angle a label 1.1 above the origin still
+        // lands on the top face of the device it names
+        d.pos.clone().add(new THREE.Vector3(0, 2.6, 0)),
         KIND[d.kind].color
       );
+      d.label.dev = d; // the label is placed against its own model on screen
       d.label.show = false;
     });
   });
@@ -372,6 +375,7 @@ function buildSite(s) {
     s.c,
     () => select(s)
   );
+  s.label.site = s;
 }
 Object.values(sites).forEach(buildSite);
 for (const k in sites) {

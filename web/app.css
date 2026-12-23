@@ -51,6 +51,8 @@ nav a.on, nav a:hover { color: var(--text); background: var(--panel2); text-deco
 .user { white-space: nowrap; color: var(--muted); }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); margin-left: 4px; }
 .tag.demo { background: #7c2d12; border-color: #9a3412; color: #fff; }
+#liveSrc { color: var(--up); border-color: #14532d; }
+#liveSrc.poll { color: var(--warn); border-color: #78350f; }
 
 /* incident banner */
 .inc-banner { background: #450a0a; border-bottom: 2px solid var(--dis); padding: 8px 16px; display: flex; flex-direction: column; gap: 4px; }
@@ -61,7 +63,7 @@ nav a.on, nav a:hover { color: var(--text); background: var(--panel2); text-deco
 .progress i.done { background: var(--up); }
 
 main { padding: 16px; min-height: calc(100vh - 76px); }
-main.full { padding: 0; height: calc(100vh - 76px); position: relative; }
+main.full { padding: 0; height: calc(100vh - 76px - var(--simh, 0px)); position: relative; }
 .page-h { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .page-h h2 { margin: 0; font-size: 18px; }
 .page-h .grow { flex: 1; }
@@ -242,3 +244,13 @@ table.logs td { vertical-align: top; padding: 4px 8px; }
 .lsev.s3 { background: var(--high); color: #fff; }
 .lsev.s4 { background: #854d0e; color: #fef3c7; }
 @media (max-width: 1000px) { .an-grid { grid-template-columns: 1fr; } .an-list { max-height: 40vh; } }
+
+/* the console's simulated change set: amber, never red, so it is not read as a live alarm */
+.sim-banner { background: #2b2109; border-bottom: 2px solid var(--amber); padding: 7px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: #ffe7b0; font-size: 13px; }
+.sim-banner b { color: var(--amber); letter-spacing: .1em; text-transform: uppercase; font-size: 11px; }
+.sim-banner .grow { flex: 1; }
+.sim-banner a { color: #ffe7b0; }
+.sim-banner .btn.small { border-color: var(--amber); color: #2b2109; background: var(--amber); }
+/* a device the change set cuts off: amber outline, so it never reads as a live-down device */
+.dev.sim rect { stroke: var(--amber); stroke-dasharray: 5 3; }
+.dev.sim text.sub { fill: var(--amber); }

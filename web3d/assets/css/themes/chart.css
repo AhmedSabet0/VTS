@@ -510,7 +510,7 @@ button.dst:hover {
   #rail {
     left: var(--gut);
     top: calc(var(--gut) + 128px);
-    bottom: 186px;
+    bottom: calc(var(--dockH, 160px) + var(--gut, 16px) + 8px);
   }
   .dock {
     left: var(--gut);

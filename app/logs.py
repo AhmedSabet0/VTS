@@ -24,6 +24,9 @@ RECENT = collections.deque(maxlen=20000)  # newest events, as dicts
 _queue = []
 _rate = {}  # src ip -> [window start, count]
 STATS = {"received": 0, "dropped": 0, "unknown_src": 0, "by_source": collections.Counter()}
+# Did the listeners actually get their ports? On a shared host they may not (see docs/deploy-zabbix.md).
+RECV = {"syslog": {"ok": False, "port": None, "error": "not started"},
+        "trap": {"ok": False, "port": None, "error": "not started"}}
 
 SEV_NAMES = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"]
 FGT_LEVEL = {"emergency": 0, "alert": 1, "critical": 2, "error": 3, "warning": 4, "notice": 5,
@@ -238,6 +241,7 @@ def ingest(ev, src_ip, source="syslog"):
     _queue.append(rec)
     STATS["received"] += 1
     STATS["by_source"][source] += 1
+    apply_state(rec)
     return rec
 
 
@@ -252,7 +256,63 @@ def add_event(device, etype, msg, severity=5, port=None, code=None, source="sdwa
     _queue.append(rec)
     STATS["received"] += 1
     STATS["by_source"][source] += 1
+    apply_state(rec)
     return rec
+
+
+# --------------------------------------------------------------------------- events -> live state
+# Traps and syslog are the push side of the network: %LINK-3-UPDOWN arrives the moment the link
+# changes, while the SNMP pass that reads the same port can be a minute away. So a link event is
+# applied to STATE now, the engine re-evaluates, and the browser is told over /api/stream. The
+# pollers stay the authority: the next SNMP pass overwrites whatever a trap put there.
+LINK_STATE = {"link_down": "down", "link_up": "up", "link_admin_down": "down"}
+# The one device-down signal a push source can carry: the device itself saying it is going away.
+# Silence has no packet, so a device that simply stops is still the poller's job to find.
+DEVICE_DOWN_CODES = ("%SYS-2-SHUTDOWN", "%SYS-5-RELOAD", "%SYS-5-REBOOT", "%SYS-6-REBOOT")
+
+
+def apply_state(rec):
+    """Apply one parsed event to STATE. Returns what changed, for the log line."""
+    dev = rec.get("device")
+    T = topo.TOPO
+    if not dev or dev not in T.devices:
+        return []
+    ds = STATE.devices.get(dev)
+    if ds is None:
+        return []
+    etype, port = rec.get("etype"), rec.get("port")
+    changed = []
+    if etype in LINK_STATE and port and (dev, port) in T.port_index:
+        ps = ds.setdefault("ports", {}).setdefault(port, {"matched": True, "admin": "up"})
+        ps["matched"] = True  # the trap named the interface, so the port mapping does know it
+        ps.setdefault("admin", "up")
+        if etype == "link_admin_down":
+            ps["admin"] = "down"
+        want = LINK_STATE[etype]
+        if ps.get("oper") != want:
+            ps["oper"] = want
+            ps["oper_src"] = rec.get("source") or "trap"
+            ps["oper_at"] = rec.get("ts") or now()
+            changed.append(f"{dev} {port} {want}")
+        if want == "up":
+            ds["last_seen"] = rec.get("ts") or now()
+    elif (rec.get("code") or "").upper() in DEVICE_DOWN_CODES:
+        ds["ping_ok"] = False
+        ds["fails"] = max(ds.get("fails") or 0, STATE.settings.get("thresholds", {}).get("ping_fails", 3))
+        changed.append(f"{dev} going down")
+    elif etype == "restart":
+        ds["restarted"] = True
+        ds["restart_seen"] = now()
+        changed.append(f"{dev} restarted")
+    if not changed:
+        return []
+    STATE.bump()
+    try:
+        from . import engine
+        engine.schedule_evaluate()
+    except Exception:
+        log.exception("scheduling an evaluation after %s", changed)
+    return changed
 
 
 async def flush_loop():
@@ -304,17 +364,24 @@ async def syslog_tcp(reader, writer):
 
 async def start_receivers():
     loop = asyncio.get_running_loop()
+    RECV["syslog"].update(port=config.SYSLOG_PORT, ok=False, error="not started")
+    RECV["trap"].update(port=config.TRAP_PORT, ok=False, error="not started")
     try:
         await loop.create_datagram_endpoint(SyslogUDP, local_addr=("0.0.0.0", config.SYSLOG_PORT))
         await asyncio.start_server(syslog_tcp, "0.0.0.0", config.SYSLOG_PORT)
+        RECV["syslog"].update(ok=True, error=None)
         log.info("Syslog on UDP/TCP %d", config.SYSLOG_PORT)
     except OSError as e:
+        RECV["syslog"].update(ok=False, error=str(e))
         log.error("Syslog port %d: %s", config.SYSLOG_PORT, e)
     try:
         start_trap_receiver()
+        RECV["trap"].update(ok=True, error=None)
         log.info("SNMP traps on UDP %d", config.TRAP_PORT)
     except Exception as e:
-        log.error("SNMP trap port %d: %s", config.TRAP_PORT, e)
+        RECV["trap"].update(ok=False, error=str(e))
+        log.error("SNMP trap port %d: %s (another listener probably owns it; see docs/deploy-zabbix.md)",
+                  config.TRAP_PORT, e)
 
 
 TRAP_NAMES = {

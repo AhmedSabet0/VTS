@@ -1,0 +1,44 @@
+VTS Monitor - packet tracer build
+=================================
+
+What this is
+  The Suez Canal VTS network monitor with the packet tracer on the 3D chart.
+  Built from branch instinct/packet-tracer, commit 92672ae. No git needed: unpack and run.
+
+Requirements
+  Python 3.11 or newer (the project is built for 3.13), or Docker.
+
+Windows
+  1. Double-click run-demo.bat  (it turns on demo mode with admin / admin12345)
+  2. Open http://localhost:8080
+  3. Log in, open the 3D chart (http://localhost:8080/3d/), then press "Packet tracer".
+
+Linux / macOS
+  python3 -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+  DEMO_MODE=1 ADMIN_USER=admin ADMIN_PASSWORD=admin12345 \
+  SECRET_KEY=change-me-to-any-long-random-string \
+  .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8080
+  then open http://localhost:8080
+
+Docker
+  docker compose up -d --build
+  then open http://localhost:8080
+
+The packet tracer, in one line
+  3D chart -> "Packet tracer" -> pick a host or a device, type the destination address,
+  press "Run". Next / Back / Play step the packet device by device. While a trace is up
+  only the cables it uses stay on the chart, and the envelope walks them.
+
+If a pinned version in requirements.txt is missing from your package index
+  .venv/bin/pip install fastapi "uvicorn[standard]" "sqlalchemy[asyncio]" aiosqlite \
+      itsdangerous python-multipart httpx pysnmp icmplib aiosmtplib cryptography
+  Newer versions work; the app does not depend on the exact pins.
+
+Notes
+  Demo mode uses generated data: nothing is sent to the network.
+  The database is created on first start (vtsmon.db next to the app).
+  The topology comes from topology/topology.json and web3d/data/network-data.js.
+
+الملف ده نسخة كاملة من المشروع. فك الضغط، وشغّله بالأمر اللي فوق، وافتح
+http://localhost:8080/3d/ ودوس "Packet tracer".

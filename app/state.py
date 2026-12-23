@@ -1,5 +1,6 @@
 """Live state in memory. Rebuilt from the topology at start-up; the database keeps history."""
 
+import asyncio
 import datetime as dt
 
 
@@ -20,6 +21,8 @@ class State:
         self.sdwan = {"ok": None, "error": None, "devices": {}}
         self.port_hist = {}  # (device, port) -> recent (util, err_rate, oper) samples
         self.flaps = {}     # (device, port) -> list of oper-change times
+        self.watchers = set()  # one asyncio.Event per open /api/stream connection
+        self.setup = {}     # first-run discovery: the last report, see app/discover.py
 
     def reset(self, topo):
         old = self.devices
@@ -31,7 +34,21 @@ class State:
         self.bump()
 
     def bump(self):
+        """A change the browser has to see now: wake every open stream."""
         self.version += 1
+        for ev in list(self.watchers):
+            ev.set()
+        self.watchers.clear()
+
+    def watch(self):
+        """An event that is set by the next bump. One per stream, so none is lost to another."""
+        ev = asyncio.Event()
+        if len(self.watchers) < 200:  # a stuck client must not grow this without end
+            self.watchers.add(ev)
+        return ev
+
+    def unwatch(self, ev):
+        self.watchers.discard(ev)
 
 
 STATE = State()
@@ -55,6 +72,10 @@ DEFAULT_SETTINGS = {
               "loss_pct": 2.0, "latency_ms": 150},
     "ai": {"enabled": False, "url": "http://ollama:11434", "model": "qwen3:14b", "api_key": "",
            "language": "ar", "auto_analyze": True, "min_severity": "Average", "timeout": 240},
+    # First-run discovery: the design already carries every management IP, so the only thing a
+    # fresh install is missing is the SNMP credential. See app/discover.py.
+    "setup": {"auto": True, "done": False, "communities": ["public"], "snmp_port": 161,
+              "timeout": 1.0, "sweep_ranges": True, "max_range_hosts": 1024},
 }
 
 SEVERITIES = ["Info", "Warning", "Average", "High", "Disaster"]
