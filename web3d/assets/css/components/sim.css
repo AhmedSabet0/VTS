@@ -36,16 +36,16 @@
   cursor: pointer;
 }
 #sim button:hover:not(:disabled) {
-  border-color: var(--ink-n);
+  border-color: var(--mag);
 }
 #sim button:disabled {
-  color: #93a5b0;
+  color: #6f8a9d;
   cursor: default;
 }
 #sim button[aria-pressed="true"],
 #sim button[aria-selected="true"] {
-  background: var(--ink-n);
-  border-color: var(--ink-n);
+  background: var(--mag);
+  border-color: var(--mag);
   color: #fff;
 }
 #sim .go,
@@ -106,7 +106,7 @@
   inset: 100% 0 auto;
   z-index: 30;
   background: #fff;
-  border: 1px solid var(--ink-n);
+  border: 1px solid var(--rule);
   max-height: 340px;
   overflow: auto;
 }
@@ -146,7 +146,7 @@
 #sim .sm-tog .tg[aria-pressed="true"] {
   background: #fff;
   color: var(--ink-n);
-  border-color: var(--ink-n);
+  border-color: var(--mag);
 }
 #smClose {
   margin-left: auto;
@@ -191,7 +191,7 @@
   grid-area: canvas;
   position: relative;
   overflow: hidden;
-  background: #eef4f6 !important;
+  background: var(--nt-tint) !important;
 }
 #smSvg {
   position: absolute;
@@ -236,8 +236,8 @@
   color: var(--no);
 }
 .site rect {
-  fill: #fbfdfd;
-  stroke: #b9cad3;
+  fill: #f7fbfe;
+  stroke: #a9cbe2;
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
@@ -292,7 +292,7 @@
   stroke-width: 2.5px;
 }
 .nd { cursor: pointer; --c: #3b6ea8; }
-.k-router { --c: #1f6fb2; }
+.k-router { --c: #006eb8; }
 .k-usw { --c: #0f7c8a; }
 .k-fw { --c: #b5402f; }
 .nd.host { --c: #5c7484; }
@@ -456,7 +456,7 @@
   width: 9px;
   height: 9px;
 }
-.sm-filt input { accent-color: var(--ink-n); margin: 0; }
+.sm-filt input { accent-color: var(--mag); margin: 0; }
 .sm-bottom {
   grid-area: bottom;
   display: flex;
@@ -471,7 +471,7 @@
   max-width: 300px;
   padding: 6px 9px;
   background: #fff;
-  border: 1px solid var(--ink-n);
+  border: 1px solid var(--rule);
   font-size: 12.5px;
   pointer-events: none;
 }
@@ -486,7 +486,7 @@
   width: min(620px, calc(100vw - 24px));
   max-height: calc(100vh - 150px);
   background: var(--paper);
-  border: 1px solid var(--ink-n);
+  border: 1px solid var(--rule);
   box-shadow: 0 10px 34px rgba(19, 41, 61, 0.22);
   left: calc(var(--nav-w) + 112px);
   top: 74px;
@@ -517,9 +517,9 @@
 .sm-win summary { cursor: pointer; }
 .sm-win ul { padding-left: 18px; }
 .sm-win .acts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
-.sm-tabs { display: flex; flex-wrap: wrap; gap: 0; margin-bottom: 10px; border-bottom: 1px solid var(--ink-n); }
+.sm-tabs { display: flex; flex-wrap: wrap; gap: 0; margin-bottom: 10px; border-bottom: 1px solid var(--rule); }
 #sim .sm-tabs button { border-color: transparent; background: none; }
-#sim .sm-tabs button[aria-selected="true"] { background: var(--ink-n); }
+#sim .sm-tabs button[aria-selected="true"] { background: var(--mag); }
 .sm-win .pane { overflow-x: auto; }
 .sm-win .rc { font-family: var(--f-mono); }
 .sm-win .sm-t { font-size: 12px; }
@@ -528,7 +528,7 @@
 #sim .osi button { display: block; width: 100%; text-align: left; margin-top: -1px; padding: 5px 9px; }
 .osi i { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); }
 .osi span { overflow-wrap: anywhere; }
-#sim .osi .no { color: #93a5b0; background: var(--ink-3); }
+#sim .osi .no { color: #6f8a9d; background: var(--ink-3); }
 #sim .osi .on { border-color: var(--mag); position: relative; box-shadow: inset 3px 0 0 var(--mag); }
 .steps ol { margin: 0; padding-left: 22px; }
 .steps li { margin: 3px 0; }
@@ -540,10 +540,10 @@
 .fm label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); flex: 1 1 120px; }
 .fm.col { display: grid; grid-template-columns: 1fr 1fr; }
 .fm input[type="color"] { width: 100%; height: 30px; padding: 2px; border: 1px solid var(--rule); background: #fff; }
-.cmd { background: #0f1f2e; color: #dce8ef; padding: 10px 12px; font: 12.5px/1.45 var(--f-mono); }
-.cmd pre { margin: 0 0 6px; min-height: 130px; max-height: 290px; overflow: auto; white-space: pre-wrap; font: inherit; }
-.cmd form { display: flex; gap: 7px; align-items: center; }
-#sim .cmd input { flex: 1; background: none; border: 0; color: #fff; padding: 2px 0; font: inherit; }
+#sim .cmd { background: var(--nt-card); border: 1px solid var(--rule); border-radius: var(--nt-r); color: var(--nt-text); padding: 10px 12px; font: 12.5px/1.45 var(--f-mono); }
+#sim .cmd pre { margin: 0 0 6px; min-height: 130px; max-height: 290px; overflow: auto; white-space: pre-wrap; font: inherit; }
+#sim .cmd form { display: flex; gap: 7px; align-items: center; }
+#sim .cmd input { flex: 1; background: none; border: 0; color: var(--nt-text); padding: 2px 0; font: inherit; }
 .mx { overflow: auto; }
 .mx table { border-collapse: collapse; font-size: 12px; }
 .mx th { text-align: left; font-weight: 400; padding: 0 8px 0 0; white-space: nowrap; }

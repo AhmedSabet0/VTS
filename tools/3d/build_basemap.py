@@ -7,6 +7,7 @@ standard MBTiles, so a server with no internet still shows real water, coast, la
 
   web3d/data/basemap.mbtiles   256 px JPEG tiles: zoom 5-9 for Egypt and Sinai, 10-12 for the canal
   web3d/data/canal.js          canal centreline from the water mask, the 2015 channel, km marks
+  web/login-map.jpg            the canal beside the sign-in form
 
 Usage:
   pip install numpy opencv-python-headless scipy scikit-image tifffile imagecodecs
@@ -393,10 +394,30 @@ def halve(im, box):
     return cv2.resize(im, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), tuple(v // 2 for v in box)
 
 
+def login_art(water):
+    """The picture beside the sign-in form: the canal in the interface's own white and light blue."""
+    z, w, h = 12, 2440, 3400
+    x0, y0 = mx(31.952, z), float(my(31.337, z))
+    lon, lat = lon_of(x0 + np.arange(w) + 0.5, z), lat_of(y0 + np.arange(h) + 0.5, z)
+    mapx = np.tile(((lon - 31) * 3600).astype(np.float32), (h, 1))
+    mapy = np.tile(((32 - lat) * 3600).astype(np.float32)[:, None], (1, w))
+    wet = cv2.remap((water > 0).astype(np.uint8) * 255, mapx, mapy, cv2.INTER_LINEAR)
+    pts = np.array([[mx(a, z) - x0, float(my(b, z)) - y0] for a, b in NEW_CHANNEL])
+    cv2.polylines(wet, [np.round(pts * 16).astype(np.int32)], False, 255, 8, cv2.LINE_AA, 4)
+    a = cv2.GaussianBlur(wet, (0, 0), 1.2).astype(np.float32)[..., None] / 255
+    depth = np.clip(cv2.distanceTransform((wet > 127).astype(np.uint8), cv2.DIST_L2, 5) / 260, 0, 1)[..., None]
+    halo = cv2.GaussianBlur(wet, (0, 0), 26).astype(np.float32)[..., None] / 255
+    land = np.array([253, 249, 245], np.float32) * (1 - 0.55 * halo) + np.array([245, 235, 220], np.float32) * 0.55 * halo
+    sea = np.array([231, 205, 170], np.float32) * (1 - depth) + np.array([222, 188, 142], np.float32) * depth
+    im = cv2.resize((land * (1 - a) + sea * a).astype(np.uint8), (1220, 1700), interpolation=cv2.INTER_AREA)
+    cv2.imwrite(os.path.join(ROOT, "web", "login-map.jpg"), im, [cv2.IMWRITE_JPEG_QUALITY, 88])
+
+
 def main():
     src = sys.argv[1]
     data = os.path.join(ROOT, "web3d", "data")
     water = load_water(src)
+    login_art(water)
     line = centreline(water)
     out = {"origin": {"lon": LON0, "lat": LAT0, "kx": round(KX, 4), "kz": KZ},
            "line": thin(line, 0.02), "newChannel": [list(p) for p in NEW_CHANNEL], "km": km_marks(line),

@@ -2,10 +2,10 @@
    The older names (--mag, --rule, --paper ...) stay, so the console and the simulator follow it. */
 :root {
   color-scheme: light;
-  --sea: #dfe8ef;
+  --sea: #e3f0f8;
   --paper: var(--nt-card);
   --ink-n: var(--nt-text);
-  --rule: #c5d1db;
+  --rule: #b9d4e6;
   --rule-2: var(--nt-line-2);
   --mag: var(--nt-accent);
   --mag-t: var(--nt-tint);
@@ -38,7 +38,7 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
 /* floating cards */
 .glass, #results, #home, #menuBtn {
   background: var(--nt-card);
-  border: 1px solid rgba(10, 28, 46, 0.1);
+  border: 1px solid rgba(0, 86, 143, 0.14);
   border-radius: var(--nt-r2);
   box-shadow: var(--nt-float);
   backdrop-filter: none;
@@ -49,7 +49,7 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
 /* a hair of transparency: some browsers leave a strip of the canvas undrawn under a fully opaque bar */
 #topbar { background: rgba(255, 255, 255, 0.985); }
 #modes { position: static; transform: none; display: flex; gap: 8px; flex: none; width: auto; }
-#modes .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--nt-bg); border: 0; border-radius: 8px; box-shadow: none; }
+#modes .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--nt-frame); border: 0; border-radius: 8px; box-shadow: none; }
 #modes .seg button {
   padding: 5px 11px;
   border: 0;
@@ -63,7 +63,7 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
   white-space: nowrap;
 }
 #modes .seg button:hover { color: var(--nt-text); background: none; }
-#modes .seg button[aria-pressed="true"] { background: var(--nt-card); color: var(--nt-accent); font-weight: 500; box-shadow: 0 1px 2px rgba(10, 28, 46, 0.16); }
+#modes .seg button[aria-pressed="true"] { background: var(--nt-card); color: var(--nt-accent); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 70, 120, 0.18); }
 #search { position: relative; left: auto; top: auto; transform: none; width: auto; flex: 1 1 200px; max-width: 380px; min-width: 130px; z-index: 12; }
 #q {
   height: 34px;
@@ -101,7 +101,7 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
 #sites button { grid-template-columns: 9px 1fr auto; gap: 9px; padding: 6px 8px; border-radius: var(--nt-r); font: 13px/1.25 var(--nt-sans); color: var(--nt-text); }
 #sites button:hover { background: var(--nt-sunk); }
 #sites button.on { background: var(--nt-tint); box-shadow: none; color: var(--nt-accent-2); font-weight: 500; }
-#sites i { width: 9px; height: 9px; border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px #b4c1cc; }
+#sites i { width: 9px; height: 9px; border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px #a5c3d8; }
 #sites button[data-st="ok"] i { background: var(--nt-ok); box-shadow: none; }
 #sites button[data-st="warn"] i { background: #e09112; box-shadow: none; }
 #sites button[data-st="bad"] i { background: var(--nt-bad); box-shadow: 0 0 0 3px var(--nt-bad-t); }
@@ -118,10 +118,10 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
 #home { right: var(--gut); bottom: 40px; padding: 7px 13px; font: 500 13px var(--nt-sans); color: var(--nt-text); letter-spacing: 0; text-transform: none; border-radius: 8px; }
 #home:hover { color: var(--nt-accent); }
 body:has(#panel.open) #home { right: calc(var(--gut) * 2 + var(--panel-w)); }
-#hint { bottom: 40px; padding: 6px 13px; width: max-content; max-width: 46vw; background: rgba(10, 28, 46, 0.78); color: #e6eef5; border-radius: 16px; font: 12.5px/1.35 var(--nt-sans); }
+#hint { bottom: 40px; padding: 6px 13px; width: max-content; max-width: 46vw; background: rgba(255, 255, 255, 0.94); color: var(--nt-text-2); box-shadow: var(--nt-float); border-radius: 16px; font: 12.5px/1.35 var(--nt-sans); }
 #hint { left: calc(50% + (var(--nav-w) + var(--rail-w)) / 2); }
 body:has(#panel.open) #hint { left: calc(50% + (var(--nav-w) + var(--rail-w) - var(--panel-w)) / 2); max-width: calc(100vw - var(--nav-w) - var(--rail-w) - var(--panel-w) - 300px); }
-#hint b { color: #fff; font-weight: 600; }
+#hint b { color: var(--nt-text); font-weight: 600; }
 #getCredit { left: calc(var(--nav-w) + var(--rail-w) + 28px) !important; bottom: 12px !important; transform: none !important; font: 11.5px var(--nt-sans) !important; letter-spacing: 0 !important; color: var(--nt-text-3) !important; }
 body.is-map #getCredit { color: rgba(255, 255, 255, 0.82) !important; text-shadow: 0 0 4px rgba(0, 0, 0, 0.7); }
 
@@ -131,10 +131,10 @@ body.is-map #getCredit { color: rgba(255, 255, 255, 0.82) !important; text-shado
 .lb-site i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; margin-right: 6px; }
 .lb-site .sub { font: 400 11.5px var(--nt-sans); color: var(--nt-text-2); }
 .lb-dev, .lb-net { background: var(--nt-card); color: var(--nt-text); border: 1px solid var(--nt-line); border-left: 3px solid var(--c); border-radius: 4px; font: 600 11px/1.3 var(--nt-mono); box-shadow: var(--nt-shadow); }
-#tip { background: var(--nt-navy); color: #fff; border: 0; border-radius: var(--nt-r); padding: 7px 11px; font: 12.5px/1.4 var(--nt-sans); box-shadow: var(--nt-float); }
+#tip { background: var(--nt-card); color: var(--nt-text); border: 1px solid var(--nt-line); border-radius: var(--nt-r); padding: 7px 11px; font: 12.5px/1.4 var(--nt-sans); box-shadow: var(--nt-float); }
 #tip b { font: 600 13px var(--nt-sans); letter-spacing: 0; }
-#tip code { font: 12.5px var(--nt-mono); color: #a9d4f5; }
-#tip span { color: var(--nt-on-navy-2); }
+#tip code { font: 12.5px var(--nt-mono); color: var(--nt-accent); }
+#tip span { color: var(--nt-text-2); }
 
 /* ------------------------------------------------ the detail sheet */
 #panel { right: var(--gut); top: calc(var(--bar-h) + var(--gut)); bottom: var(--gut); width: var(--panel-w); border-radius: var(--nt-r2); }

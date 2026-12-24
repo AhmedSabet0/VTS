@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.2.0, 2026-12-25
+- **White and light blue theme**, on the blues of the GET Group logo (#006EB8, #388EC7, #63A6D3, #9AC5E2, #DCEBF5): navigation, top bar, map labels and controls, tooltips, the simulator and the sign-in page. Red, amber and green stay for status only.
+- The device console and the host command prompt are white with dark text, like the CLI tab in Packet Tracer.
+- New **Light** map style in the same colours, beside Satellite, Terrain and Dark. Satellite stays the default.
+- Fixed: the incident bar slid under the map's style switch, and a command echoed in the console was drawn as a box.
+
 ## 4.1.0, 2026-12-24
 - **The map is a satellite map.** The ground is Sentinel-2 imagery (EOX, CC BY 4.0, 10 m per pixel) on real relief, drawn from tiles at the detail the view needs, with a colour correction for the desert. Three looks: Satellite, Terrain, Dark. North is up, the whole canal fills the window, and it moves like a map: drag to pan, scroll to zoom at the cursor, right-drag to tilt and turn, with a compass, a scale bar and the position under the cursor.
 - **The browser never contacts a tile provider.** `app/basemap.py` serves the tiles, downloads each one once, and fills its cache on the first start (about 750 tiles, `maptiles` volume). It only ever fetches tiles inside the canal zone. Without internet the built-in map takes over: `web3d/data/basemap.mbtiles`, painted by `tools/3d/build_basemap.py` from NASA water data at 30 m, Blue Marble and Natural Earth.

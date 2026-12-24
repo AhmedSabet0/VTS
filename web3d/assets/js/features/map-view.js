@@ -898,6 +898,7 @@ const MAP = (() => {
       <div id="mapStyle" class="seg" role="group" aria-label="Map style">
         <button type="button" data-style="sat" aria-pressed="false">Satellite</button>
         <button type="button" data-style="terrain" aria-pressed="false">Terrain</button>
+        <button type="button" data-style="light" aria-pressed="false">Light</button>
         <button type="button" data-style="dark" aria-pressed="false">Dark</button>
       </div>
       <div id="mapNav">
@@ -924,7 +925,7 @@ const MAP = (() => {
     store.set("ships", state.shipsOn ? "1" : "0");
     ev.currentTarget.setAttribute("aria-pressed", state.shipsOn);
   });
-  const HAZE = { sat: 0xc9d6de, terrain: 0xc9d6de, dark: 0x0b1622 };
+  const HAZE = { sat: 0xc9d6de, terrain: 0xc9d6de, light: 0xe9f4fb, dark: 0x0b1622 };
   function setStyle(name, keep) {
     const I = state.info;
     if (!ground || !I) return;
@@ -934,6 +935,7 @@ const MAP = (() => {
     const layer = name === "terrain" ? "base" : I.sat.available ? "sat" : "base";
     if (ground.layer !== layer) ground.setLayer(layer);
     ground.uni.uDark.value = name === "dark" ? 1 : 0;
+    ground.uni.uLight.value = name === "light" ? 1 : 0;
     ground.uni.uHaze.value.setHex(HAZE[name]);
     ms.background.setHex(HAZE[name]);
     document.body.dataset.map = name;

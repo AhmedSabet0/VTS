@@ -4,7 +4,7 @@
 
 - **بياخد من الأجهزة نفسها:** ping كل 30 ثانية، وSNMP كل دقيقة من كل راوتر وسويتش وفايروول. بيقرا حالة كل بورت والـ traffic والـ errors، والـ CPU والـ memory والـ uptime، وحالة أعضاء الـ stack، وحالة الـ HA في الـ FortiGate.
 - **Topology:** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من زرار **2D**.
-- **Map (الصفحة الرئيسية):** كل المواقع على صورة قمر صناعي حقيقية للقناة، ومعاها ارتفاعات الأرض. من بعيد كل موقع marker لونه حالته live، والمواقع القريبة من بعض بتتجمع في marker واحد. ولما تقرّب بيبقى برج رادار أو مبنى بضل. اضغط على موقع تطير له ويفتحلك بياناته، و**Open site topology** بيدخلك جوه الأجهزة والكابلات. خطوط الـ MPLS والـ Private1 مرسومة بين المواقع وبتحمرّ لما تقع. فيه 3 أشكال: **Satellite** و**Terrain** و**Dark** (التفاصيل في الجزء 13).
+- **Map (الصفحة الرئيسية):** كل المواقع على صورة قمر صناعي حقيقية للقناة، ومعاها ارتفاعات الأرض. من بعيد كل موقع marker لونه حالته live، والمواقع القريبة من بعض بتتجمع في marker واحد. ولما تقرّب بيبقى برج رادار أو مبنى بضل. اضغط على موقع تطير له ويفتحلك بياناته، و**Open site topology** بيدخلك جوه الأجهزة والكابلات. خطوط الـ MPLS والـ Private1 مرسومة بين المواقع وبتحمرّ لما تقع. فيه 4 أشكال: **Satellite** و**Terrain** و**Light** (أبيض وأزرق فاتح زي الواجهة) و**Dark** (التفاصيل في الجزء 13).
 - **Overview:** حالة الشبكة كلها في شاشة واحدة: المواقع على خط القناة بالكيلو، والـ problems، والـ WAN links لكل موقع، وأبطأ الأجهزة وأكترها ضغط، وآخر الـ events.
 - **Packet simulator:** workspace كامل لاختبار أي connection، خطوة بخطوة من جهاز لجهاز (الجزء 11).
 - **الـ topology live:**
@@ -433,7 +433,7 @@ docker compose --profile ai up -d
 ```
 app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
                 basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
-web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation. overview.js وanalysis.js
+web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). overview.js وanalysis.js
 web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor
                 assets/js/map/: أرضية الخريطة (tiles.js) والخطوط والمراكب (overlays.js)
                 assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)

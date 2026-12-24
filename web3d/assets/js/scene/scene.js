@@ -17,7 +17,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 $("#stage").appendChild(renderer.domElement);
 const ADD = PLAIN ? THREE.NormalBlending : THREE.AdditiveBlending;
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(PLAIN ? 0xd3e3e9 : 0x050b16, PLAIN ? 0.0016 : 0.0028);
+scene.fog = new THREE.FogExp2(PLAIN ? 0xe3f0f8 : 0x050b16, PLAIN ? 0.0016 : 0.0028);
 const camera = new THREE.PerspectiveCamera(46, 1, 0.5, 1500);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -41,8 +41,8 @@ scene.add(rim);
 const grid = new THREE.GridHelper(
   700,
   100,
-  PLAIN ? 0xb9c2cc : 0x16365c,
-  PLAIN ? 0xd6dce3 : 0x0c1f38
+  PLAIN ? 0xa9cbe2 : 0x16365c,
+  PLAIN ? 0xcfe3f1 : 0x0c1f38
 );
 grid.position.y = -0.3;
 grid.material.transparent = true;

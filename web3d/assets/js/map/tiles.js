@@ -161,6 +161,7 @@ class Ground {
     this.uni = {
       uStyle: { value: 0 }, // 0 satellite, 1 built-in map
       uDark: { value: 0 },
+      uLight: { value: 0 },
       uHaze: { value: new THREE.Color(0xc4d3dd) },
       uTime: { value: 0 },
       uRelief: { value: white },
@@ -299,7 +300,7 @@ class Ground {
           "#include <common>",
           `#include <common>
 varying vec3 vW;
-uniform float uStyle, uDark, uTime, uHasRelief, uDetail;
+uniform float uStyle, uDark, uLight, uTime, uHasRelief, uDetail;
 uniform vec3 uHaze;
 uniform sampler2D uRelief;
 uniform vec4 uBox;
@@ -349,6 +350,12 @@ if (uDark > 0.0) {
   vec3 seaD = mix(vec3(0.020, 0.050, 0.095), vec3(0.075, 0.165, 0.245), l * 1.5);
   c = mix(c, mix(landD, seaD, water), uDark);
 }
+if (uLight > 0.0) {
+  float l = dot(c, vec3(0.30, 0.59, 0.11));
+  vec3 landL = mix(vec3(0.80, 0.875, 0.925), vec3(1.0), smoothstep(0.12, 0.62, l));
+  vec3 seaL = mix(vec3(0.520, 0.725, 0.860), vec3(0.655, 0.820, 0.920), smoothstep(0.05, 0.45, l));
+  c = mix(c, mix(landL, seaL, water), uLight);
+}
 diffuseColor.rgb = c;`,
         )
         .replace(
@@ -359,7 +366,7 @@ float air = 1.0 - exp(-pow(length(vW - cameraPosition) / 760.0, 2.6));
 gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, max(far, air));`,
         );
     };
-    m.customProgramCacheKey = () => "ground2";
+    m.customProgramCacheKey = () => "ground3";
     return m;
   }
 
