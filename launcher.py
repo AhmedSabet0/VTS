@@ -1,4 +1,4 @@
-"""Standalone entry point for VTS Monitor (used directly or packaged as .exe)."""
+"""Standalone entry point for NetTwin (used directly or packaged as .exe)."""
 
 import argparse
 import asyncio
@@ -46,7 +46,7 @@ def main():
     app_dir = _app_dir()
     _load_env(app_dir)
 
-    p = argparse.ArgumentParser(description="VTS Monitor server")
+    p = argparse.ArgumentParser(description="NetTwin server")
     p.add_argument("--host", default=os.getenv("HOST", "0.0.0.0"), help="Bind address (default: 0.0.0.0)")
     p.add_argument("--port", type=int, default=int(os.getenv("HTTP_PORT", "8080")), help="HTTP port (default: 8080)")
     p.add_argument("--demo", action="store_true", help="Force DEMO_MODE=1")
@@ -91,7 +91,7 @@ def main():
     from app.main import app
 
     mode = "DEMO" if config.DEMO_MODE else "LIVE"
-    print(f"VTS Monitor ({mode}) starting on http://127.0.0.1:{args.port}")
+    print(f"NetTwin ({mode}) starting on http://127.0.0.1:{args.port}")
     print(f"Database: {config.DATABASE_URL}")
     print(f"Topology: {config.TOPOLOGY_FILE}")
     print("Created by GET Technical team")

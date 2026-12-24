@@ -104,16 +104,26 @@ button {
 .lb-dev {
   font-family: var(--f-mono);
   font-size: 10.5px;
-  padding: 2px 6px;
+  line-height: 1.25;
+  padding: 3px 7px 3px 6px;
   border-radius: 2px;
   background: rgba(5, 11, 22, 0.8);
   color: #bfe6ff;
   border-left: 2px solid var(--c, var(--mgmt));
   pointer-events: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-weight: 600;
 }
+/* the model and address go under the name, lighter and quieter than it */
 .lb-dev small {
+  display: block;
   color: var(--muted);
-  margin-left: 6px;
+  font-size: 9.5px;
+  font-weight: 400;
+  margin-left: 0;
+  margin-top: 1px;
 }
 #tip {
   position: fixed;

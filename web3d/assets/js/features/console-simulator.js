@@ -3,6 +3,10 @@
 
 /* ---------------------------------------------------------------- config simulation: a console on every switch, router and firewall */
 let SIMX = null;
+/* The change set as the server evaluated it: which links it takes down, which devices it cuts
+   off, which hosts lose their path, and the impact report. Every view reads this, so the chart,
+   the 2D map and the panels can never disagree about what the change did. */
+let SIMOV = null;
 function simLinkDown(L) {
   return !!(SIMX && SIMX.linkDown(L));
 }
@@ -271,6 +275,7 @@ SIMX = (() => {
         if (/^Vlan\d+$/.test(i.k)) add(+i.k.slice(4));
       }
     }
+    applyFit(o, cfg);
     cfg.sess = {
       mode: fw ? "f" : "user",
       hist: [],
@@ -283,14 +288,82 @@ SIMX = (() => {
     return cfg;
   }
   const owners = [];
+  const FIT = new Map(); // "device|port" -> "routed" or the VLANs its trunk has to carry
   function buildAll() {
     owners.length = 0;
     for (const n in devs) {
       const d = devs[n];
       if (own(d) !== d || d.synth || d.hidden || d.ghost || !CLI_KINDS.has(d.kind)) continue;
       d.cfg = build(d);
-      d.cfg.startup = runText(d);
       owners.push(d);
+    }
+    fitDesign();
+    for (const d of owners) d.cfg.startup = runText(d);
+  }
+  /* The port mapping names one VLAN per port, and two kinds of port need more than that to work:
+     a port facing dot1q sub-interfaces has to be a trunk that carries every one of them, and the
+     management link between an underlay switch and an edge is routed. Without this the console
+     shows, and the packet simulator forwards through, a configuration that cannot work. */
+  function fitDesign() {
+    const vlansFor = (o, i) => {
+      const out = new Set();
+      let routed = false;
+      for (const [m, p] of i.ports) {
+        const L = p._link;
+        if (!L) {
+          /* the ESXi hosts of the controllers are managed on VLAN 9 (LLD) */
+          if (o.kind === "usw" && /ESXi/i.test(p.role || "")) out.add(9);
+          continue;
+        }
+        const far = own(L.a === m ? L.b : L.a),
+          fp = L.a === m ? L.pb : L.pa;
+        if (!far || !far.cfg) continue;
+        if (isRt(far)) {
+          const k = ikey(far, String(fp).replace(/ \(SFP\)$/, ""));
+          for (const x of far.cfg.ifs.values()) if (x.dot1q && x.k.split(".")[0] === k) out.add(x.dot1q);
+          const base = far.cfg.ifs.get(k);
+          if (o.kind === "usw" && base && base.ip && base.len === 31) routed = true;
+        }
+        if (isFw(far) && o.kind === "asw" && i.mode === "trunk" && FWL3[o.site.key]) {
+          const svc = FWL3[o.site.key].SERVICE || {};
+          if (svc[20]) out.add(20);
+        }
+      }
+      return { out, routed };
+    };
+    for (const o of owners) {
+      if (!isSw(o)) continue;
+      for (const i of o.cfg.ifs.values()) {
+        if (!i.phys || i.mode === "routed") continue;
+        const { out, routed } = vlansFor(o, i);
+        if (routed) {
+          FIT.set(o.name + "|" + i.k, "routed");
+          continue;
+        }
+        if (!out.size || (i.mode === "trunk" && i.allowed === "all")) continue;
+        if (i.mode === "access" && i.vlan > 1) out.add(i.vlan);
+        if (i.mode === "trunk") i.allowed.forEach((v) => out.add(v));
+        FIT.set(o.name + "|" + i.k, out);
+      }
+    }
+    for (const o of owners) applyFit(o, o.cfg);
+  }
+  /* worked out once from the design, then part of every baseline build() hands out: a change is
+     measured against the network as it works, not against the bare spreadsheet */
+  function applyFit(o, cfg) {
+    if (!FIT.size || !isSw(o)) return;
+    for (const i of cfg.ifs.values()) {
+      const f = FIT.get(o.name + "|" + i.k);
+      if (!f) continue;
+      delete i.vlan;
+      delete i.vlan0;
+      if (f === "routed") {
+        i.mode = i.mode0 = "routed";
+        continue;
+      }
+      i.mode = i.mode0 = "trunk";
+      i.allowed = i.allowed0 = new Set(f);
+      for (const v of f) if (!cfg.vlans.has(v)) cfg.vlans.set(v, vname(v));
     }
   }
 
@@ -302,12 +375,20 @@ SIMX = (() => {
     const o = own(m);
     return o && o.cfg ? o.cfg.ifs.get(ikey(o, p.p)) : null;
   };
-  const linkDown = (L) =>
-    (L.ends || []).some(([m, p]) => {
+  const lkey = (L) => `${L.a.name}|${L.pa}|${L.b.name}|${L.pb}`;
+  const hkey = (e) => e.name + "|" + (e.ip || "");
+  const linkDown = (L) => {
+    if (SIMOV && SIMOV.linkStates) {
+      const st = SIMOV.linkStates[lkey(L)];
+      if (st) return st === "down";
+    }
+    return (L.ends || []).some(([m, p]) => {
       const i = ifaceOf(m, p);
       return !!(i && i.shut);
     });
+  };
   function connDown(c, e) {
+    if (SIMOV && e && SIMOV.hosts.has(hkey(e))) return true;
     const i = ifaceOf(c.dev, c.port);
     if (!i) return false;
     if (i.shut) return true;
@@ -389,7 +470,49 @@ SIMX = (() => {
       ipm = ipMap(),
       hostsUp = new Set();
     for (const e of eps) if (hostUp(e, R, ipm)) hostsUp.add(e);
+    if (SIMOV) for (const e of eps) if (SIMOV.hosts.has(hkey(e))) hostsUp.delete(e);
     return { R, ipm, hostsUp, ld: new Set(links.filter((L) => !L.backup && linkDown(L))) };
+  }
+
+  /* the simulated mark every view shares: the amber badge on the device the change set reaches,
+     and the logical lines the change set takes down. Amber, never red on its own: red is a state,
+     amber says it was made in the console. */
+  function markSim() {
+    const touched = new Set();
+    if (SIMOV) {
+      for (const n in SIMOV.ports) touched.add(n);
+      for (const n of SIMOV.devices) touched.add(n);
+    }
+    for (const n in devs) {
+      const d = devs[n];
+      if (!d.label || !d.label.el) continue;
+      const on = touched.has(n) || !!(d.twin && touched.has(d.twin.name));
+      if (on) d.label.el.dataset.sim = "1";
+      else delete d.label.el.dataset.sim;
+    }
+    const pairs = new Set();
+    if (SIMOV)
+      for (const x of SIMOV.impact.links_lost || []) pairs.add([x.a, x.b].sort().join("~"));
+    for (const LL of typeof logicLinks === "undefined" ? [] : logicLinks) {
+      const mat = LL.obj && LL.obj.material;
+      if (!mat || !mat.color) continue;
+      const down =
+        !!SIMOV &&
+        (SIMOV.devices.has(LL.a.name) ||
+          SIMOV.devices.has(LL.b.name) ||
+          pairs.has([LL.a.name, LL.b.name].sort().join("~")));
+      if (down) {
+        if (LL._c0 == null) LL._c0 = mat.color.getHex();
+        mat.color.setHex(RED);
+      } else if (LL._c0 != null) {
+        mat.color.setHex(LL._c0);
+        LL._c0 = null;
+      }
+      if (LL.lb && LL.lb.el) {
+        if (down) LL.lb.el.dataset.sim = "1";
+        else delete LL.lb.el.dataset.sim;
+      }
+    }
   }
 
   /* ---- paint the 3D scene */
@@ -408,10 +531,15 @@ SIMX = (() => {
         L._c0 = null;
       }
     }
+    /* what the change set takes away, exactly as the server evaluated it: the views never work
+       it out again for themselves, so the chart, the logical view, the map and the report can
+       not disagree about which device is cut off */
+    const lostDevs = SIMOV ? SIMOV.devices : new Set(),
+      lostHosts = SIMOV ? SIMOV.hosts : new Set();
     const ims = new Set();
     for (const e of eps) {
       if (!e.im) continue;
-      const bad = BASE.hostsUp.has(e) && !E.hostsUp.has(e);
+      const bad = lostHosts.has(hkey(e));
       if (bad) {
         e.im.setColorAt(e.idx, new THREE.Color(RED));
         ims.add(e.im);
@@ -424,22 +552,52 @@ SIMX = (() => {
     ims.forEach((im) => {
       im.instanceColor.needsUpdate = true;
     });
+    /* the logical view merges a stack or an HA pair into one node: that node is only down when
+       every member is, so a lost member with a live partner does not paint the node red */
+    const merged = typeof mode !== "undefined" && mode === "logical";
     for (const d of netDevs()) {
       if (!d.body) continue;
-      const bad = !d.ghost && BASE.R.has(d) && !E.R.has(d);
+      const bad =
+        !d.ghost && lostDevs.has(d.name) && !(merged && d.twin && !lostDevs.has(d.twin.name));
+      /* a switch wears its port map on the top face, and that face is an unlit texture: the
+         body alone would leave a cut-off switch looking untouched from above */
+      const face = Array.isArray(d.mesh.material) ? d.mesh.material[2] : null;
       if (bad) {
         if (!d._simT)
-          d._simT = [d.body.emissive.getHex(), d.body.emissiveIntensity, d.body.color.getHex()];
+          d._simT = [d.body.emissive.getHex(), d.body.emissiveIntensity, d.body.color.getHex(),
+                     face ? face.color.getHex() : null];
         d.body.emissive.setHex(RED);
         d.body.emissiveIntensity = PLAIN ? 0.35 : 0.9;
         if (PLAIN) d.body.color.setHex(RED);
+        if (face) face.color.setHex(RED);
       } else if (d._simT) {
         d.body.emissive.setHex(d._simT[0]);
         d.body.emissiveIntensity = d._simT[1];
         d.body.color.setHex(d._simT[2]);
+        if (face && d._simT[3] != null) face.color.setHex(d._simT[3]);
         d._simT = null;
       }
+      /* the logical view draws a router or a firewall as its routing layers, with the body
+         hidden: the same device has to read the same way there */
+      if (d.stack)
+        for (const lm of d.stack.children) {
+          const mm = lm.material;
+          if (!mm || !mm.emissive) continue;
+          if (bad) {
+            if (!lm._simL)
+              lm._simL = [mm.emissive.getHex(), mm.emissiveIntensity, mm.color.getHex()];
+            mm.emissive.setHex(RED);
+            mm.emissiveIntensity = 0.9;
+            mm.color.setHex(RED);
+          } else if (lm._simL) {
+            mm.emissive.setHex(lm._simL[0]);
+            mm.emissiveIntensity = lm._simL[1];
+            mm.color.setHex(lm._simL[2]);
+            lm._simL = null;
+          }
+        }
     }
+    markSim();
     for (const n in devs) {
       const d = devs[n];
       if (!own(d).cfg) continue;
@@ -461,6 +619,8 @@ SIMX = (() => {
       d._sig = sig;
     }
     bar();
+    /* the packet tracer walks the configuration: tell it the configuration moved */
+    if (typeof window.ptConfigChanged === "function") window.ptConfigChanged();
     return E;
   }
 
@@ -492,6 +652,7 @@ SIMX = (() => {
   }
   let T = null;
   function out(text, cls) {
+    if (!CUR || !CUR.cfg) return;
     const s = CUR.cfg.sess;
     s.log.push([text, cls || ""]);
     if (s.log.length > 1500) s.log.splice(0, 300);
@@ -644,7 +805,7 @@ SIMX = (() => {
     ),
     sp("user priv", "show vrf", () => out(showVrf()), RT),
     sp("user priv", "show ip vrf", () => out(showVrf()), RT),
-    sp("user priv", "ping vrf WORD IP", (a) => ping(a[1]), RT),
+    sp("user priv", "ping vrf WORD IP", (a) => ping(a[1], a[0]), RT),
     sp("user priv", "show version", () => out(version())),
     sp("user priv", "ping IP", (a) => ping(a[0])),
     sp("user priv", "traceroute IP", (a) => trace(a[0])),
@@ -1661,164 +1822,81 @@ SIMX = (() => {
     ].join("\n");
   }
 
-  /* ---- ping and traceroute on the simulated network */
-  function simAdj() {
-    const adj = new Map(),
-      add = (a, b) => {
-        (adj.get(a) || adj.set(a, []).get(a)).push(b);
-        (adj.get(b) || adj.set(b, []).get(b)).push(a);
-      };
-    for (const L of links) if (!L.backup && !linkDown(L)) add(L.a, L.b);
-    for (const d of netDevs()) if (d.twin && d.primary && d.kind !== "fw") add(d, d.twin);
-    return adj;
+  /* ---- ping and traceroute: real PDUs through the packet simulator's engine, from this device
+     and in this table, so the console, the simulator and the chart give one answer */
+  function table(vrf) {
+    const n = PKT.ensure().nodes.get(NETMODEL.nid(CUR));
+    if (!n) return null;
+    if (isFw(CUR)) return { n, vrf: null };
+    const v = vrf || "0";
+    return { n, vrf: v, missing: !n.rib.has(v) };
   }
-  function bfsFrom(src) {
-    const adj = simAdj(),
-      par = new Map([[src, null]]),
-      q = [src];
-    if (src.twin) {
-      par.set(src.twin, src);
-      q.push(src.twin);
-    }
-    while (q.length) {
-      const x = q.shift();
-      for (const y of adj.get(x) || [])
-        if (!par.has(y)) {
-          par.set(y, x);
-          q.push(y);
-        }
-    }
-    return par;
-  }
-  const pathTo = (par, t) => {
-    const p = [];
-    for (let x = t; x; x = par.get(x)) p.unshift(x);
-    return p;
-  };
-  function probe(ip) {
-    const src = CUR,
-      ipm = ipMap(),
-      par = bfsFrom(src);
-    const x = ipm.get(ip);
-    if (x) {
-      const [o, i] = x;
-      if (o === src)
-        return lineUp(o, i)
-          ? { ok: true, path: [src] }
-          : { ok: false, why: `${longName(i.k)} holds ${ip} and is down` };
-      if (!lineUp(o, i))
-        return {
-          ok: false,
-          why: `${o.cfg.host} ${isFw(o) ? i.k : longName(i.k)} holds ${ip} and is down`,
-        };
-      const t = [o, o.twin].find((d) => d && par.has(d));
-      if (!t)
-        return {
-          ok: false,
-          why: `no path from ${src.cfg.host} to ${o.cfg.host} in the current state`,
-        };
-      return { ok: true, path: pathTo(par, t) };
-    }
-    const ctrl = Object.values(devs).find((d) => d.kind === "ctrl" && d.ip === ip);
-    if (ctrl) {
-      const t = devs[DCP[ctrl.site.key] + "-U-SW01"];
-      if (t && par.has(t)) return { ok: true, path: pathTo(par, t), last: ctrl };
-      return { ok: false, why: `no path to the ${ctrl.site.title} underlay` };
-    }
-    const e = eps.find((h) => h.ip === ip);
-    if (e) {
-      if (!hostUp(e, par, ipm))
-        return {
-          ok: false,
-          why: BASE.hostsUp.has(e)
-            ? `${e.name} is cut off in the current state`
-            : `${e.name} has no working path in the design data`,
-        };
-      const c = e.conns.find(
-        (c) => c.port.st === "Active" && par.has(c.dev) && !connDown(c, e) && carried(c.dev, e)
-      );
-      return { ok: true, path: pathTo(par, c.dev), host: e, via: c };
-    }
-    return { ok: false, why: `nothing in the IP list or the design owns ${ip}` };
-  }
-  function showPath(P) {
+  const vdomFor = (n, ip) => PKT.vrfFor(n.id, ip);
+  function showPath(R) {
+    if (PKT.isOpen()) return;
     clearHL();
     setDim(true);
-    for (let k = 1; k < P.path.length; k++) {
-      const a = P.path[k - 1],
-        b = P.path[k],
-        L = links.find(
-          (L) => !L.backup && !linkDown(L) && ((L.a === a && L.b === b) || (L.a === b && L.b === a))
-        );
-      if (L) hlCurve(L.curve, GRN, L.inter);
-    }
-    if (P.host) hlCurve(new THREE.LineCurve3(P.via.dev.pos, P.host.pos), GRN, false);
+    for (const x of R.hops)
+      for (const s of x.l2 || []) {
+        const L = links.find((L) => !L.backup && ((L.a === s.d && L.b === s.to) || (L.a === s.to && L.b === s.d)));
+        if (L) hlCurve(L.curve, GRN, L.inter);
+      }
+    const e = R.hops.length && R.hops[R.hops.length - 1].endHost;
+    const c = e && e.conns.find((c) => c.port.st === "Active");
+    if (c && e.pos) hlCurve(new THREE.LineCurve3(c.dev.pos, e.pos), GRN, false);
   }
-  const hops = (P) =>
-    P.path
-      .filter((d, k) => k > 0 && d.kind !== "asw" && !(d.twin && P.path[k - 1] === d.twin))
-      .map((d) => own(d));
-  function ping(ip) {
-    const P = probe(ip);
+  function after(ip, vrf, r) {
+    const R = PT.trace({ from: { kind: "dev", dev: CUR }, dst: ip, vrf });
+    if (r.ok) {
+      showPath(R);
+      note("(sim) Path: " + R.hops.map((x) => x.name).filter((v, k, a) => a.indexOf(v) === k).join(" → "));
+    } else note("(sim) " + (r.why || R.why));
+  }
+  function ping(ip, vrf) {
+    const t = table(vrf);
+    if (!t) return err("% This device is not in the simulated network");
+    if (t.missing) return err(`% VRF ${vrf} does not exist or has no address`);
+    const r = NetEngine.ping(PKT.net(), t.n.id, ip, { count: 5, vrf: t.vrf }),
+      ok = r.filter((x) => x.ok),
+      ms = ok.map((x) => x.ms);
     out(
-      `Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ${ip}, timeout is 2 seconds:\n${P.ok ? "!!!!!" : "....."}\nSuccess rate is ${P.ok ? "100 percent (5/5), round-trip min/avg/max = 1/" + (1 + (P.path.length % 3)) + "/" + (2 + P.path.length) + " ms" : "0 percent (0/5)"}`
+      `Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ${ip}, timeout is 2 seconds:\n${r.map((x) => (x.ok ? "!" : x.type && x.type !== "reply" ? "U" : ".")).join("")}\nSuccess rate is ${ok.length * 20} percent (${ok.length}/5)` +
+        (ok.length ? `, round-trip min/avg/max = ${Math.min(...ms)}/${Math.round(ms.reduce((a, b) => a + b, 0) / ms.length)}/${Math.max(...ms)} ms` : "")
     );
-    after(P);
+    after(ip, t.vrf, ok[0] || r[0]);
   }
   function fping(ip) {
-    const P = probe(ip);
-    const L = [`PING ${ip} (${ip}): 56 data bytes`];
-    if (P.ok)
-      for (let k = 0; k < 5; k++)
-        L.push(
-          `64 bytes from ${ip}: icmp_seq=${k} ttl=${255 - P.path.length} time=${(0.4 + k * 0.07 + P.path.length * 0.1).toFixed(1)} ms`
-        );
-    L.push(
-      "",
-      `--- ${ip} ping statistics ---`,
-      `5 packets transmitted, ${P.ok ? 5 : 0} packets received, ${P.ok ? 0 : 100}% packet loss`
+    const t = table();
+    if (!t) return err("This unit is not in the simulated network");
+    const v = vdomFor(t.n, ip);
+    const r = NetEngine.ping(PKT.net(), t.n.id, ip, { count: 5, vrf: v }),
+      ok = r.filter((x) => x.ok);
+    out(
+      [
+        `PING ${ip} (${ip}): 56 data bytes`,
+        ...ok.map((x, k) => `64 bytes from ${ip}: icmp_seq=${k} ttl=${x.ttl} time=${x.ms}.0 ms`),
+        "",
+        `--- ${ip} ping statistics ---`,
+        `5 packets transmitted, ${ok.length} packets received, ${100 - ok.length * 20}% packet loss`,
+      ].join("\n")
     );
-    if (P.ok) L.push("round-trip min/avg/max = 0.4/0.6/0.9 ms");
-    out(L.join("\n"));
-    after(P);
+    note(`(sim) Sent from VDOM ${v}`);
+    after(ip, v, ok[0] || r[0]);
   }
-  function trace(ip) {
-    const P = probe(ip),
+  function trace(ip, vrf) {
+    const t = table(vrf),
       fw = isFw(CUR);
+    if (!t) return err("% This device is not in the simulated network");
+    if (t.missing) return err(`% VRF ${vrf} does not exist or has no address`);
+    const v = fw ? vdomFor(t.n, ip) : t.vrf;
+    const r = NetEngine.traceroute(PKT.net(), t.n.id, ip, { vrf: v });
     out(
       fw
         ? `traceroute to ${ip} (${ip}), 32 hops max, 3 probe packets per hop, 72 byte packets`
         : `Type escape sequence to abort.\nTracing the route to ${ip}\nVRF info: (vrf in name/id, vrf out name/id)`
     );
-    const H = P.ok ? hops(P) : [];
-    const seen = new Set(),
-      list = H.filter((o) => !seen.has(o) && seen.add(o));
-    let n = 0;
-    for (const o of list) {
-      if (o === CUR) continue;
-      n++;
-      out(
-        ` ${n}  ${o.cfg ? o.cfg.host : o.name} (${o.ip || "?"})  ${n} msec ${n} msec ${n + 1} msec`
-      );
-    }
-    if (P.ok) out(` ${n + 1}  ${ip}  ${n + 1} msec ${n + 1} msec ${n + 2} msec`);
-    else for (let k = 1; k <= 3; k++) out(` ${n + k}  *  *  *`);
-    after(P);
-  }
-  function after(P) {
-    if (P.ok) {
-      if (P.path.length > 1 || P.host) {
-        showPath(P);
-        note(
-          "(sim) Path: " +
-            P.path
-              .map((d) => d.name)
-              .filter((v, k, a) => a.indexOf(v) === k)
-              .join(" → ") +
-            (P.host ? " → " + P.host.name : P.last ? " → " + P.last.name : "")
-        );
-      }
-    } else note("(sim) " + P.why);
+    for (const x of r.hops) out(x.ip ? ` ${x.ttl}  ${x.ip}  ${x.ms} msec ${x.ms} msec ${x.ms} msec` : ` ${x.ttl}  *  *  *`);
+    after(ip, v, r);
   }
 
   /* ---- after every change */
@@ -1830,7 +1908,7 @@ SIMX = (() => {
     if (failState) runFailure(failState.D);
     else apply();
     impact(before, LAST);
-    refreshPanel();
+    pushDevice(CUR);
   }
   function impact(A, B) {
     if (!A || !B) return;
@@ -1873,37 +1951,422 @@ SIMX = (() => {
   }
   function bar() {
     if (!T) return;
-    const E = LAST;
-    if (!STATE.n || !E) {
+    const n = SIMOV ? (SIMOV.changes || []).length : STATE.n;
+    if (!n) {
       T.bar.hidden = true;
       return;
     }
-    const hl = eps.filter((e) => BASE.hostsUp.has(e) && !E.hostsUp.has(e)).length,
-      dl = netDevs().filter((d) => !d.ghost && BASE.R.has(d) && !E.R.has(d)).length,
-      ld = E.ld.size;
-    const unsaved = owners.filter((o) => o.cfg.dirty).length,
-      pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const imp = (SIMOV && SIMOV.impact) || {};
+    const c = (a) => (a || []).length;
+    const pl = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+    const nd = new Set((SIMOV ? SIMOV.changes || [] : []).map((x) => x.device)).size;
     T.txt.textContent =
-      `${pl(STATE.n, "change")} on ${pl(STATE.devs.size, "device")} · ${pl(ld, "link")} down · ${pl(dl, "device")} cut off · ${pl(hl, "host")} unreachable` +
-      (unsaved ? ` · ${unsaved} not saved` : "");
+      `${pl(n, "change")} on ${pl(nd, "device")} · ${pl(c(imp.devices_lost), "device")} cut off · ` +
+      `${pl(c(imp.hosts_lost), "host")} unreachable · ${pl(c(imp.links_lost), "link")} down` +
+      (c(imp.sites_lost) ? ` · ${pl(c(imp.sites_lost), "site")} offline` : "");
     T.bar.hidden = false;
     place();
   }
-  function reset() {
-    for (const o of owners) o.cfg = null;
-    buildAll();
-    STATE.n = 0;
-    STATE.devs.clear();
-    if (failState) runFailure(failState.D);
-    else apply();
-    clearHL();
-    if (current && current.net && !failState && panel.classList.contains("open")) {
-      const st = pbody.scrollTop;
-      renderDevice(current);
-      pbody.scrollTop = st;
+
+  /* ---------------------------------------------------------------- the change set
+     It lives in this browser tab and nowhere else. ROWS is the whole record of the simulation:
+     every evaluation sends it, the server answers with the overlay and the impact and keeps
+     nothing, so a reload, a new tab or another browser starts from the live design. The console
+     still keeps its own model of each config (that is what show running-config prints), and the
+     answer carries the effective state of every interface the set touches, so the model is
+     rebuilt from the change set itself. */
+  let pushSeq = 0,
+    AUTOOPEN = true,
+    SIMVIEW = false;
+  let ROWS = SIMSTORE.rows();
+
+  async function simFetch(url, body) {
+    const r = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    if (r.status === 401) {
+      location.href = "/?next=3d";
+      throw new Error("Login required");
     }
-    if (T && !T.box.hidden && CUR) open(CUR);
+    let j = null;
+    try {
+      j = await r.json();
+    } catch (e) {}
+    if (!r.ok) throw new Error((j && j.detail) || r.statusText || "request failed");
+    return j;
+  }
+
+  /* every interface setting of one device that differs from the port mapping */
+  function overridesOf(o) {
+    const base = build(o),
+      out = {},
+      shut = (x) => (x && x.shut ? "1" : "0"),
+      ipOf = (x) => (x && x.ip ? x.ip + "/" + x.len : ""),
+      vlOf = (x) => (x == null || x === "all" ? "all" : [...x].sort((a, b) => a - b).join(","));
+    const keys = new Set([...o.cfg.ifs.keys(), ...base.ifs.keys()]);
+    for (const k of keys) {
+      const i = o.cfg.ifs.get(k),
+        j = base.ifs.get(k),
+        ops = {};
+      if (shut(i) !== shut(j)) ops.shut = shut(i);
+      if (isSw(o)) {
+        const m1 = (i && i.mode) || "",
+          m2 = (j && j.mode) || "";
+        if (m1 !== m2) ops.mode = m1 || "access";
+        if (m1 === "access" && m2 === "access" && i.vlan !== j.vlan) ops.vlan = String(i.vlan);
+        if (m1 === "trunk" || m2 === "trunk") {
+          const a = m1 === "trunk" ? vlOf(i.allowed) : "all",
+            b = m2 === "trunk" ? vlOf(j.allowed) : "all";
+          if (a !== b) ops.allowed = a;
+        }
+      }
+      if (ipOf(i) !== ipOf(j)) ops.ip = ipOf(i);
+      if (((i && i.desc) || "") !== ((j && j.desc) || "")) ops.desc = (i && i.desc) || "";
+      if (Object.keys(ops).length) out[k] = ops;
+    }
+    return out;
+  }
+
+  /* one device's share of the change set, replacing what it had: the value each op replaces is
+     carried over so the report can still say what the last command alone did */
+  function setDeviceRows(device, ifaces) {
+    const had = new Map();
+    for (const r of ROWS) if (r.device === device) had.set(r.iface + "|" + r.op, r.value);
+    const out = ROWS.filter((r) => r.device !== device);
+    for (const iface in ifaces || {})
+      for (const op in ifaces[iface]) {
+        const k = iface + "|" + op;
+        out.push(SIMSTORE.row(device, iface, op, String(ifaces[iface][op]), had.has(k) ? had.get(k) : null));
+      }
+    ROWS = out;
+    SIMSTORE.put(ROWS);
+  }
+
+  /* ask the server what this change set does. It stores nothing: the answer is the only copy. */
+  async function evaluate() {
+    SIMSTORE.put(ROWS);
+    try {
+      const p = await simFetch("/api/sim/evaluate", { changes: ROWS });
+      setSim(p);
+      return p;
+    } catch (e) {
+      note("(sim) The change set could not be evaluated: " + e.message);
+      bar();
+      return null;
+    }
+  }
+
+  async function pushDevice(o) {
+    if (!o || !o.cfg) return;
+    const seq = ++pushSeq;
+    let ifaces;
+    try {
+      ifaces = overridesOf(o);
+    } catch (e) {
+      return;
+    }
+    setDeviceRows(o.name, ifaces);
+    if (seq !== pushSeq) return;
+    const p = await evaluate();
+    if (!p || seq !== pushSeq) return;
+    if (!SIMVIEW && AUTOOPEN) {
+      AUTOOPEN = false;
+      renderImpact();
+    }
+  }
+
+  function setSim(p) {
+    if (!p) return;
+    const ls = {};
+    for (const L of links) ls[lkey(L)] = null;
+    SIMOV = {
+      rev: p.rev,
+      changes: p.changes || [],
+      impact: p.impact || {},
+      last: p.last || null,
+      devices: new Set(p.devices || []),
+      hosts: new Set(p.hosts || []),
+      gainedHosts: new Set(p.gained_hosts || []),
+      sites: new Set(p.sites || []),
+      links: new Set((p.links || []).map((x) => x.join("|"))),
+      linkStates: p.link_states || {},
+      ports: p.ports || {},
+    };
+    syncModels(p);
+    apply();
+    if (typeof MAP !== "undefined" && MAP && MAP.refresh) MAP.refresh();
+    if (SIMVIEW) renderImpact();
     bar();
+  }
+
+  function syncModels(p) {
+    const ports = (p && p.ports) || {};
+    /* the server answers with the whole port as the spreadsheet has it: only the settings somebody
+       changed are news here */
+    const did = new Set((p.changes || []).map((c) => c.device + "|" + c.iface + "|" + c.op));
+    for (const o of owners) {
+      const sess = o.cfg ? o.cfg.sess : null;
+      o.cfg = build(o);
+      o.cfg.startup = runText(o);
+      if (sess) o.cfg.sess = sess;
+      const ov = ports[o.name] || {};
+      for (const k in ov) {
+        let i = o.cfg.ifs.get(k);
+        if (!i) {
+          i = { k, ports: [], phys: false, desc: "", shut: false, ip: null, len: null };
+          if (isSw(o)) i.mode = ov[k].mode || "access";
+          if (isFw(o)) Object.assign(i, { type: "vlan", allow: "", alias: "" });
+          o.cfg.ifs.set(k, i);
+        }
+        const s = ov[k];
+        i.shut = s.admin === "down";
+        const ch = (op) => did.has(o.name + "|" + k + "|" + op);
+        if (s.mode && ch("mode")) i.mode = s.mode;
+        if (s.vlan != null && (ch("vlan") || (ch("mode") && s.mode === "access"))) i.vlan = s.vlan;
+        if (ch("allowed") || (ch("mode") && s.mode === "trunk")) i.allowed = s.allowed ? new Set(s.allowed) : "all";
+        if (s.ip !== undefined) {
+          const bits = String(s.ip || "").split("/");
+          i.ip = bits[0] || null;
+          i.len = bits[1] ? +bits[1] : null;
+        }
+        if (s.desc !== undefined) i.desc = s.desc;
+      }
+      o.cfg.dirty = Object.keys(ov).length > 0;
+      const s2 = o.cfg.sess;
+      if (s2 && s2.ifk && !o.cfg.ifs.has(s2.ifk)) s2.ifk = null;
+    }
+    STATE.n = (p.changes || []).length;
+    STATE.devs = new Set((p.changes || []).map((c) => c.device));
+  }
+
+  /* a tab that arrives from another view still holds its change set; a fresh tab holds none */
+  async function loadSim() {
+    if (!ROWS.length) return;
+    await evaluate();
+  }
+
+  async function reset() {
+    ROWS = [];
+    SIMSTORE.clear();
+    const wasView = SIMVIEW;
+    SIMVIEW = false;
+    await evaluate();
+    if (wasView) closePanel();
+    note("(sim) Change set reverted. Every view is back to the live network.");
+  }
+
+  async function revertDevice(name) {
+    ROWS = ROWS.filter((r) => r.device !== name);
+    SIMSTORE.put(ROWS);
+    await evaluate();
+    note(`(sim) ${name} is back to the live configuration.`);
+  }
+
+  /* the report is rendered from the change set in this tab: the browser sends it, the server
+     answers with the page, and nothing is left behind on either side */
+  async function printReport() {
+    if (!ROWS.length) {
+      note("(sim) There is no change set to report.");
+      return;
+    }
+    try {
+      const r = await fetch("/api/sim/report", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ changes: ROWS }),
+      });
+      if (!r.ok) {
+        let m = r.statusText;
+        try {
+          m = (await r.json()).detail || m;
+        } catch (e) {}
+        throw new Error(m);
+      }
+      const page = await r.text();
+      const w = window.open("", "_blank");
+      if (!w) {
+        note("(sim) Allow pop-ups for this site to open the report.");
+        return;
+      }
+      w.document.open();
+      w.document.write(page);
+      w.document.close();
+    } catch (e) {
+      note("(sim) Could not build the report: " + e.message);
+    }
+  }
+
+  /* what the change set did, in one plain paragraph before the tiles: the panel opens with the
+     answer, not with the numbers */
+  function leadText(imp, ch) {
+    const D = imp.devices_lost || [],
+      H = imp.hosts_lost || [],
+      LK = imp.links_lost || [],
+      S = imp.sites_lost || [],
+      pl = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+    if (!ch.length) return "Nothing is simulated. The network is the live design.";
+    const out = [];
+    if (S.length)
+      out.push(
+        `${S.map((s) => s.name).join(", ")} is isolated: ${pl(S.reduce((n, s) => n + s.devices, 0), "device", "devices")} there are cut off and ${pl(S.reduce((n, s) => n + s.hosts_down, 0), "host", "hosts")} lose their path.`
+      );
+    else if (D.length)
+      out.push(
+        `Cut off from the core: ${D.slice(0, 3)
+          .map((d) => d.name)
+          .join(", ")}${D.length > 3 ? ` and ${D.length - 3} more` : ""}.`
+      );
+    if (LK.length) out.push(`${pl(LK.length, "link", "links")} down.`);
+    if (H.length) out.push(`${pl(H.length, "host", "hosts")} unreachable.`);
+    if (!S.length && !D.length && !LK.length && !H.length) out.push("Nothing loses the network.");
+    const withPlan = (imp.plans || []).filter((p) => (p.steps || []).length);
+    if (withPlan.length)
+      out.push(
+        withPlan.length === 1
+          ? "One isolated device has a cable plan below."
+          : `${withPlan.length} isolated devices have a cable plan below.`
+      );
+    out.push("Nothing was sent to a device.");
+    return out.join(" ");
+  }
+
+  /* ---------------------------------------------------------------- the impact report */
+  function renderImpact() {
+    if (!SIMOV) return;
+    SIMVIEW = true;
+    const imp = SIMOV.impact || {};
+    const ch = SIMOV.changes || [];
+    const list = (a, k) => (a || []).map((x) => x[k || "name"]);
+    const D = imp.devices_lost || [],
+      H = imp.hosts_lost || [],
+      LK = imp.links_lost || [],
+      S = imp.sites_lost || [],
+      GD = imp.devices_gained || [],
+      GH = imp.hosts_gained || [],
+      GL = imp.links_gained || [],
+      GS = imp.sites_gained || [];
+    const pl = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+    panel.style.setProperty("--pc", "var(--bk)");
+    panel.classList.add("open");
+    current = null;
+    const last = SIMOV.last;
+    const delta = (m) => {
+      const out = [];
+      if (!m) return out;
+      const c = (k) => (m[k] || []).length;
+      if (c("devices_lost")) out.push(`<span class="dl">${pl(c("devices_lost"), "device")} cut off</span>`);
+      if (c("hosts_lost")) out.push(`<span class="dl">${pl(c("hosts_lost"), "host")} unreachable</span>`);
+      if (c("links_lost")) out.push(`<span class="dl">${pl(c("links_lost"), "link")} down</span>`);
+      if (c("sites_lost")) out.push(`<span class="dl">${pl(c("sites_lost"), "site")} offline</span>`);
+      if (c("devices_gained")) out.push(`<span class="gn">${pl(c("devices_gained"), "device")} back</span>`);
+      if (c("hosts_gained")) out.push(`<span class="gn">${pl(c("hosts_gained"), "host")} reachable again</span>`);
+      if (c("links_gained")) out.push(`<span class="gn">${pl(c("links_gained"), "link")} restored</span>`);
+      if (c("sites_gained")) out.push(`<span class="gn">${pl(c("sites_gained"), "site")} online again</span>`);
+      return out;
+    };
+    const tiles = (rows) =>
+      `<div class="simstats">${rows
+        .map(([v, l, c]) => `<div class="simstat" style="--c:${c}"><b>${v}</b><span>${l}</span></div>`)
+        .join("")}</div>`;
+    const sec = (t, b) => `<div class="sec"><h4>${t}</h4>${b}</div>`;
+    const names = (arr, empty) =>
+      arr.length
+        ? `<ul class="simnames">${arr
+            .slice(0, 60)
+            .map((x) => `<li>${esc(x)}</li>`)
+            .join("")}${arr.length > 60 ? `<li class="muted">and ${arr.length - 60} more</li>` : ""}</ul>`
+        : `<p class="muted small">${empty}</p>`;
+
+    phead.innerHTML = `<button id="px" type="button" aria-label="Close inspector">×</button>
+      <div class="kind">Simulated change set</div>
+      <h3>What this change does</h3>
+      <div class="simflag"><i></i>Simulated · not a live alarm · nothing was sent to a device</div>`;
+
+    const devRows = D.length
+      ? `<div class="simlist">${D.map(
+          (d) => `<div class="simrow"><b>${esc(d.name)}</b><span class="muted">${esc(d.site_name)}</span><em>${esc(d.why || "")}</em></div>`
+        ).join("")}</div>`
+      : `<p class="muted small">No device loses the network.</p>`;
+    const linkRows = LK.length
+      ? `<div class="simlist">${LK.map(
+          (l) => `<div class="simrow"><b>${esc(l.a)} ${esc(l.ap)}</b> <span class="arrow">↔</span> <b>${esc(l.b)} ${esc(l.bp)}</b><em>${esc(l.label || l.role || "")}${l.why ? " · " + esc(l.why) : ""}</em></div>`
+        ).join("")}</div>`
+      : `<p class="muted small">No link goes down.</p>`;
+    const siteRows = S.length
+      ? `<div class="simlist">${S.map(
+          (s) => `<div class="simrow"><b>${esc(s.name)}</b><em>${s.up} of ${s.devices} devices still up · ${s.hosts_down} of ${s.hosts} hosts down</em></div>`
+        ).join("")}</div>`
+      : `<p class="muted small">No site loses all its devices.</p>`;
+    const plans = (imp.plans || []).length
+      ? (imp.plans || []).map((p) => planHtml(p)).join("")
+      : `<p class="muted small">No device is isolated, so no cable plan is needed.</p>`;
+    const changeRows = ch.length
+      ? `<div class="simlist">${ch
+          .map(
+            (c) => `<div class="simrow"><b>${esc(c.device)}</b> <span class="mono">${esc(c.iface)}</span> <em>${esc(c.label)}</em></div>`
+          ).join("")}</div>`
+      : `<p class="muted small">No change.</p>`;
+    const devBtns = [...new Set(ch.map((c) => c.device))]
+      .map((n) => `<button type="button" class="chip" data-simrevert="${esc(n)}">Revert ${esc(n)}</button>`)
+      .join("");
+
+    pbody.innerHTML =
+      `<p class="simlead">${esc(leadText(imp, ch))}</p>` +
+      sec(
+        "Net effect against the live network",
+        tiles([
+          [D.length, "devices cut off", "var(--fw)"],
+          [H.length, "hosts unreachable", "var(--fw)"],
+          [LK.length, "links down", "var(--bk)"],
+          [S.length, "sites offline", "var(--bk)"],
+        ]) +
+          tiles([
+            [GD.length, "devices back", "var(--ok)"],
+            [GH.length, "hosts reachable", "var(--ok)"],
+            [GL.length, "links restored", "var(--ok)"],
+            [GS.length, "sites back", "var(--ok)"],
+          ])
+      ) +
+      (last
+        ? sec(
+            "Your last change",
+            `<div class="simlast"><b>${esc(last.label)}</b> on <span class="mono">${esc(last.device)} ${esc(last.iface)}</span>
+              <div class="simdelta">${delta(last.impact).join("") || '<span class="muted">no change to the network state</span>'}</div></div>`
+          )
+        : "") +
+      sec(`What you changed (${ch.length})`, changeRows + `<div class="simbtns">${devBtns}</div>`) +
+      sec("Cut off from the network", devRows) +
+      sec(`Hosts unreachable (${H.length})`, names(list(H), "No host loses its path.")) +
+      sec(`Links down (${LK.length})`, linkRows) +
+      sec("Sites offline", siteRows) +
+      sec("Gained", names(list(GD).concat(list(GH)), "Nothing comes back: the live network has no outage for this change to cancel.")) +
+      sec("Cable plan for the isolated devices", plans) +
+      `<div class="simbtns end"><button type="button" class="chip" data-simrevert="">Revert the whole change set</button>
+        <button type="button" class="chip" data-simprint="1">Print the change report</button></div>`;
+    pbody.scrollTop = 0;
+  }
+
+  function planHtml(p) {
+    const steps = p.steps || [],
+      spare = p.no_spare || [];
+    const head = `<div class="simplan"><h5>${esc(p.device)} <span class="muted">${esc(p.site_name)}</span></h5>`;
+    const body = steps.length
+      ? `<table class="simtable"><tr><th>Move</th><th>To</th><th>Cable</th><th>KNC</th></tr>${steps
+          .map(
+            (s) => `<tr><td>${esc(s.from_port)}</td><td>${esc(s.to_dev)} <span class="mono">${esc(s.to_port)}</span></td><td>${esc(s.label || "")}</td><td>${esc(s.knc || "")}</td></tr>`
+          ).join("")}</table>`
+      : `<p class="muted small">No backup port at this site: no cable can be moved, so the site stays down until the change is reverted.</p>`;
+    const sp = spare.length
+      ? `<div class="muted small">${spare.length} cable${spare.length === 1 ? "" : "s"} with no backup port: ${spare
+          .map((x) => `${esc(x.port)} → ${esc(x.peer)}`)
+          .join(", ")}</div>`
+      : "";
+    const notes = (p.notes || []).map((n) => `<div class="muted small">${esc(n)}</div>`).join("");
+    return `${head}${body}${sp}${notes}</div>`;
   }
 
   /* ---- terminal window */
@@ -1916,7 +2379,7 @@ SIMX = (() => {
 <pre id="tmOut" aria-live="polite"></pre>
 <div id="tmLine"><label id="tmPr" for="tmIn"></label><input id="tmIn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Command"><button type="button" class="tmk" data-k="Tab" title="Complete the word">Tab</button><button type="button" class="tmk" data-k="?" title="List the commands that fit here">?</button></div>
 <div id="tmHelp"></div></section>
-<div id="simbar" role="status" hidden><b>Simulation</b><span id="sbTxt"></span><button type="button" id="sbReset">Reset all</button></div>`
+<div id="simbar" role="status" hidden><b>Simulated</b><span id="sbTxt"></span><button type="button" id="sbImpact">Impact report</button><button type="button" id="sbPrint">Print</button><button type="button" id="sbReset">Revert all</button></div>`
     );
     T = {
       box: $("#term"),
@@ -1931,6 +2394,8 @@ SIMX = (() => {
     };
     $("#tmClose").addEventListener("click", close);
     $("#sbReset").addEventListener("click", reset);
+    $("#sbImpact").addEventListener("click", renderImpact);
+    $("#sbPrint").addEventListener("click", printReport);
     $("#tmCopy").addEventListener("click", (ev) => {
       const b = ev.currentTarget,
         txt = runText(CUR);
@@ -1970,29 +2435,20 @@ SIMX = (() => {
     });
     new MutationObserver(place).observe(panel, { attributes: true, attributeFilter: ["class"] });
     addEventListener("resize", place);
+    panel.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.dataset.simrevert !== undefined) {
+        const n = b.dataset.simrevert;
+        return n ? revertDevice(n) : reset();
+      }
+      if (b.dataset.simprint) return printReport();
+      if (b.dataset.simopen) return renderImpact();
+    });
     return T;
   }
   ui();
-  function centerTop() {
-    const open = innerWidth > 860 && panel.classList.contains("open");
-    for (const el of [$("#search"), $("#modes")]) {
-      if (!el) continue;
-      el.style.left = "";
-      if (el.id === "search") el.style.width = "";
-      if (!open) continue;
-      let w = el.offsetWidth;
-      const room = innerWidth - 462 - 246;
-      if (el.id === "search" && w > room && room >= 240) {
-        w = room;
-        el.style.width = w + "px";
-      }
-      const lo = 246 + w / 2,
-        hi = innerWidth - 462 - w / 2;
-      if (lo <= hi) el.style.left = Math.max(lo, Math.min(hi, (innerWidth - 446) / 2)) + "px";
-    }
-  }
   function place() {
-    centerTop();
     if (!T) return;
     T.bar.style.left =
       innerWidth > 860 && panel.classList.contains("open") ? "calc(50% - 223px)" : "";
@@ -2003,7 +2459,7 @@ SIMX = (() => {
     }
     const r = panel.classList.contains("open") ? 462 : 16;
     T.box.style.right = r + "px";
-    T.box.style.left = Math.max(16, innerWidth - r - 780) + "px";
+    T.box.style.left = Math.max(96, innerWidth - r - 780) + "px"; // clear of the navigation
   }
   function setPrompt() {
     T.pr.textContent = promptText() + (isFw(CUR) ? "" : " ");
@@ -2124,7 +2580,7 @@ SIMX = (() => {
         `Console to ${o.name}${o.twin ? " (one config for both " + (isFw(o) ? "HA units" : "stack members") + ")" : ""}.`
       );
       note(
-        "Built from the port mapping and the LLD. Changes stay in this page until you reload it or press Reset all."
+        "Built from the port mapping and the LLD. A change is simulated: it stays in this tab while you work and shows on every view, nothing is sent to a device, and a reload or closing the tab starts you from the live design; the impact report says what it does, and Revert all undoes it now."
       );
       out("");
     } else for (const [t, cl] of s.log) addLine(t, cl);
@@ -2401,6 +2857,13 @@ SIMX = (() => {
     const d = devs[n];
     if (own(d).cfg) d._sig = d.ports.map(() => 0).join("");
   }
+  /* the device sheet is the default view; opening a device leaves the impact report */
+  const _renderDevice0 = renderDevice;
+  renderDevice = function (d) {
+    SIMVIEW = false;
+    _renderDevice0(d);
+  };
+  loadSim();
   return {
     infoHtml,
     linkDown,
@@ -2411,6 +2874,12 @@ SIMX = (() => {
     canCli,
     run,
     reset,
+    renderImpact,
+    printReport,
+    revertDevice,
+    rows: () => ROWS.slice(),
+    simView: () => SIMVIEW,
+    overlay: () => SIMOV,
     state: () => ({ changes: STATE.n, last: LAST, base: BASE }),
     own,
   };

@@ -1,0 +1,132 @@
+/* Packet path on the 3D chart: the step control and the per-hop configuration block */
+.ptcfg {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+}
+.ptcfg h5 {
+  margin: 0;
+  padding: 7px 10px;
+  font-family: var(--f-display);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  background: var(--ink-3);
+}
+.ptcfg pre {
+  margin: 0;
+  padding: 9px 10px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ptdiff {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-left: 3px solid var(--bk, #c98a00);
+  background: rgba(201, 138, 0, 0.1);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text);
+}
+#pbody #ptAddr {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--text);
+  padding: 6px 8px;
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+#ptVrf[disabled] {
+  opacity: 0.45;
+}
+#ptRows .step {
+  cursor: pointer;
+}
+.ptnote {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ptpick {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--canal);
+  border-radius: 5px;
+  background: #fff;
+}
+.ptpick b {
+  font-family: var(--f-mono);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.ptpick span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ptpick .ptx {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.ptpick.ptempty {
+  border-left-color: var(--line);
+  border-style: dashed;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+#ptRun[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.ptend {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ptend b {
+  color: var(--text);
+}
+#ptNext[disabled],
+#ptPrev[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* the hop detail table: long sentences in the right column must wrap inside the panel
+   instead of running off its edge */
+#ptDetail table.nw {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+#ptDetail table.nw td {
+  vertical-align: top;
+  padding: 3px 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+}
+#ptDetail table.nw td:first-child {
+  width: 78px;
+  color: #5d7291;
+  font-weight: 600;
+}

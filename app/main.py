@@ -1,30 +1,31 @@
-"""VTS Monitor: web API and start-up."""
+"""NetTwin: web API and start-up."""
 
 import asyncio
 import datetime as dt
+import json
 import logging
 import os
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy import desc, select
 
-from . import agent, alerts, config, crypto, engine, logs, passwords, poller, rca, remote_auth, sdwan, topo
+from . import agent, alerts, basemap, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo
 from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, Session, Setting, Trend, User, init_db
 from .state import STATE, now
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("vtsmon")
+log = logging.getLogger("nettwin")
 
 if not config.SECRET_KEY:
     config.SECRET_KEY = "dev-only-" + "x" * 32
     log.warning("SECRET_KEY is not set. Set it in .env before using real SNMP credentials.")
 
-app = FastAPI(title="VTS Monitor", docs_url=None, redoc_url=None)
-signer = TimestampSigner(config.SECRET_KEY, salt="vtsmon-session")
-COOKIE = "vtsmon_session"
+app = FastAPI(title="NetTwin", docs_url=None, redoc_url=None)
+signer = TimestampSigner(config.SECRET_KEY, salt="nettwin-session")
+COOKIE = "nettwin_session"
 SESSION_AGE = 12 * 3600
 TASKS = []
 
@@ -41,7 +42,9 @@ async def startup():
     for coro in (engine.ping_loop(), engine.snmp_loop(), engine.host_loop(), engine.retention_loop(),
                  logs.flush_loop(), sdwan.sdwan_loop(), rca.rca_loop(), agent.worker()):
         TASKS.append(asyncio.create_task(coro))
-    log.info("VTS Monitor ready: %d devices, %d hosts%s", len(topo.TOPO.devices), len(topo.TOPO.hosts),
+    TASKS.append(asyncio.create_task(discover.first_run()))
+    TASKS.append(asyncio.create_task(basemap.warm(basemap.site_points())))
+    log.info("NetTwin ready: %d devices, %d hosts%s", len(topo.TOPO.devices), len(topo.TOPO.hosts),
              " (DEMO MODE)" if config.DEMO_MODE else "")
 
 
@@ -147,8 +150,12 @@ def device_live(name):
     ports = {}
     for p, v in ds.get("ports", {}).items():
         if v.get("matched"):
-            ports[p] = {k: (round(v[k], 1) if isinstance(v.get(k), float) else v.get(k))
-                        for k in ("oper", "admin", "in_bps", "out_bps", "util", "err_rate", "speed", "ifName") if k in v}
+            rec = {k: (round(v[k], 1) if isinstance(v.get(k), float) else v.get(k))
+                   for k in ("oper", "admin", "in_bps", "out_bps", "util", "err_rate", "speed", "ifName") if k in v}
+            if v.get("oper_src"):  # set when a trap moved this port, before SNMP could read it
+                rec["oper_src"] = v["oper_src"]
+                rec["oper_at"] = v["oper_at"].isoformat() if hasattr(v.get("oper_at"), "isoformat") else None
+            ports[p] = rec
     out = {k: ds.get(k) for k in ("status", "cause", "rtt", "loss", "cpu", "mem", "uptime", "snmp_ok", "snmp_error",
                                     "sysname", "sysdescr", "ports_matched", "ha_members", "ha_sync")}
     for k in ("rtt", "cpu", "mem", "loss"):
@@ -166,6 +173,11 @@ def device_live(name):
 async def live_state(since: int = -1, u=Depends(current_user)):
     if since == STATE.version:
         return {"version": STATE.version, "unchanged": True}
+    return await state_payload()
+
+
+async def state_payload():
+    """The whole live picture. One builder, so the poll and the stream can never disagree."""
     T = topo.TOPO
     async with Session() as s:
         probs = (await s.execute(select(Problem).where(Problem.ended.is_(None))
@@ -183,6 +195,41 @@ async def live_state(since: int = -1, u=Depends(current_user)):
         "findings": [{"id": f.get("id"), "kind": f["kind"], "severity": f["severity"], "title": f["title"], "root": f["root"],
                       "site": f["site"], "links": f["detail"].get("links", [])} for f in rca.CACHE.values()],
     }
+
+
+@app.get("/api/stream")
+async def stream(request: Request, u=Depends(current_user)):
+    """Server-sent events: the /api/state payload the moment STATE changes.
+
+    One frame on connect, then one per version bump, and a ping every 15 s so a proxy keeps
+    the connection open and the browser can tell a quiet network from a dead stream. The
+    browser still polls /api/state as a fallback if this never connects or drops for good.
+    """
+    async def frames():
+        yield "retry: 2000\n\n"
+        last = None
+        ev = STATE.watch()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                if STATE.version != last:
+                    body = json.dumps(await state_payload(), default=str)
+                    last = STATE.version
+                    yield f"event: state\ndata: {body}\n\n"
+                    continue
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield f"event: ping\ndata: {json.dumps({'version': STATE.version, 'time': now().isoformat()})}\n\n"
+                finally:
+                    STATE.unwatch(ev)
+                    ev = STATE.watch()
+        finally:
+            STATE.unwatch(ev)
+
+    return StreamingResponse(frames(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-store", "Connection": "keep-alive", "X-Accel-Buffering": "no"})
 
 
 def iso(t):
@@ -322,6 +369,86 @@ async def what_if_text(name: str, u=Depends(current_user)):
     if name not in T.devices:
         raise HTTPException(404)
     return Response(alerts.plan_text(T.plan(name), T), media_type="text/plain; charset=utf-8")
+
+
+# ---------------- simulated configuration change set ----------------
+# A change made in the console never leaves the browser tab that made it: the console sends the
+# whole change set with each request, these two routes evaluate the topology with it in place and
+# answer with the overlay, the impact and the report. Nothing is written: no row, no audit entry,
+# no cache. There is therefore nothing to load at start-up and nothing to clear afterwards, and a
+# reload starts from the live design because the tab no longer has a change set to send.
+def _sim_rows(body, u):
+    try:
+        return sim.parse((body or {}).get("changes"), u.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/sim/evaluate")
+async def post_sim_evaluate(body: dict | None = None, u=Depends(current_user)):
+    """The overlay and the impact of a change set that lives in the caller's tab."""
+    return sim.build_payload(_sim_rows(body, u))
+
+
+@app.post("/api/sim/report")
+async def post_sim_report(body: dict | None = None, u=Depends(current_user)):
+    """The printable report of that same change set, rendered for the tab that holds it."""
+    page = sim.report_html(_sim_rows(body, u))
+    return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+# ---------------- real ping from this server ----------------
+# The simulator answers "should it work"; this answers "does it". Only addresses that are already in
+# the topology, the IP list or the device settings can be pinged, so the page is not a scanner.
+_PINGING = set()
+
+
+@app.post("/api/tools/ping")
+async def tools_ping(body: dict, u=Depends(current_user)):
+    ip = str((body or {}).get("ip") or "").strip()
+    T = topo.TOPO
+    known = {d.get("ip") for d in T.devices.values()} | {h.get("ip") for h in T.hosts}
+    async with Session() as s:
+        known |= set((await s.execute(select(DeviceCfg.ip))).scalars())
+    if not ip or ip not in known:
+        raise HTTPException(400, "Only addresses of devices and hosts in the topology can be pinged")
+    if u.username in _PINGING:
+        raise HTTPException(429, "A ping is already running")
+    _PINGING.add(u.username)
+    sent = 4
+    try:
+        if config.DEMO_MODE:
+            group = [n for n, d in T.devices.items() if d.get("ip") == ip]
+            if not group:
+                h = next(h for h in T.hosts if h.get("ip") == ip)
+                group = [c["dev"] for c in h.get("conns", [])]
+            alive, rtt, loss = poller.Demo.ping(group)
+        else:
+            try:
+                alive, rtt, loss = (await poller.ping_many([ip], count=sent)).get(ip, (False, None, 1.0))
+            except Exception as exc:
+                raise HTTPException(503, f"The server could not send a ping: {exc}")
+    finally:
+        _PINGING.discard(u.username)
+    return {"ip": ip, "alive": alive, "sent": sent, "received": round(sent * (1 - (loss or 0))) if alive else 0,
+            "avg_ms": round(rtt, 1) if rtt is not None else None, "demo": config.DEMO_MODE}
+
+
+# ---------------- first-run setup ----------------
+@app.get("/api/setup/status")
+async def setup_status(u=Depends(current_user)):
+    """What the last discovery found: what answered, what was filled, what did not answer."""
+    return discover.status()
+
+
+@app.post("/api/setup/discover")
+async def setup_discover(u=Depends(admin)):
+    """Probe the management addresses again, now. Fills only what is still unconfigured."""
+    if discover.running():
+        return {"ok": False, "running": True, "message": "a discovery run is already going"}
+    asyncio.create_task(discover.run(trigger="manual"))
+    await audit(u, "setup.discover", "manual")
+    return {"ok": True, "running": True}
 
 
 # ---------------- devices ----------------
@@ -518,7 +645,7 @@ async def put_settings(body: dict, u=Depends(admin)):
 
 @app.post("/api/settings/test-alert")
 async def test_alert(u=Depends(admin)):
-    res = await alerts.send("[TEST] VTS Monitor", f"Test alert sent by {u.username} at {now():%Y-%m-%d %H:%M} UTC.")
+    res = await alerts.send("[TEST] NetTwin", f"Test alert sent by {u.username} at {now():%Y-%m-%d %H:%M} UTC.")
     return {"results": res or {"note": "No alert channel is enabled"}}
 
 
@@ -620,7 +747,8 @@ async def log_stats(u=Depends(current_user)):
     return {"received": logs.STATS["received"], "dropped": logs.STATS["dropped"], "unknown_sources": logs.STATS["unknown_src"],
             "by_source": dict(logs.STATS["by_source"]), "last_hour": len(last),
             "top_devices": sorted(by_dev.items(), key=lambda x: -x[1])[:10], "by_type": by_type,
-            "syslog_port": config.SYSLOG_PORT, "trap_port": config.TRAP_PORT}
+            "syslog_port": config.SYSLOG_PORT, "trap_port": config.TRAP_PORT,
+            "receivers": logs.RECV}
 
 
 def finding_json(r, full=False):
@@ -694,7 +822,7 @@ SCENARIOS = {
     "flap": "The Irsal MPLS link on the Ismailia U-SW01 keeps dropping (bad SFP)",
     "sdwan": "Packet loss on the Ballah MPLS transport",
     "backup": "A Veeam job fails at Ismailia",
-    "loop": "A layer-2 loop at Kap",
+    "loop": "A layer-2 loop at KAP",
     "clear": "Stop all scenarios",
 }
 
@@ -752,6 +880,56 @@ async def demo_restore(name: str, u=Depends(admin)):
     return {"ok": True}
 
 
+# ---------------- map ----------------
+@app.get("/api/map/info")
+async def map_info(u=Depends(current_user)):
+    out = await basemap.info()
+    async with Session() as s:
+        r = await s.get(Setting, "map_sites")
+    out["sites"] = r.value if r else {}
+    return out
+
+
+@app.get("/api/map/tiles/{layer}/{z}/{x}/{y}")
+async def map_tile(layer: str, z: int, x: int, y: int, u=Depends(current_user)):
+    got = await basemap.tile(layer, z, x, y)
+    if not got:
+        # short-lived, so a layer that comes back is picked up without a reload of the cache
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=604800", "X-Tile-Source": got[2]})
+
+
+async def _save_site(key, value, u):
+    async with Session() as s:
+        r = await s.get(Setting, "map_sites")
+        cur = dict(r.value) if r else {}
+        if value is None:
+            cur.pop(key, None)
+        else:
+            cur[key] = value
+        if r:
+            r.value = cur
+        else:
+            s.add(Setting(key="map_sites", value=cur))
+        await s.commit()
+    await audit(u, "map.site", f"{key}: {value['lat']}, {value['lon']}" if value else f"{key}: default position")
+    return {"ok": True, "sites": cur}
+
+
+@app.put("/api/map/sites/{key}")
+async def map_site_put(key: str, body: dict, u=Depends(admin)):
+    try:
+        value = basemap.clean_site(key, body)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return await _save_site(key, value, u)
+
+
+@app.delete("/api/map/sites/{key}")
+async def map_site_delete(key: str, u=Depends(admin)):
+    return await _save_site(key, None, u)
+
+
 # ---------------- web ----------------
 @app.get("/healthz")
 async def healthz():
@@ -786,4 +964,13 @@ async def three_d(path: str, request: Request):
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
 
-app.mount("/static", StaticFiles(directory=config.WEB_DIR), name="static")
+class Static(StaticFiles):
+    """Pages and scripts are checked with the server on every load, so an upgrade never mixes old and new files."""
+
+    def file_response(self, *args, **kw):
+        r = super().file_response(*args, **kw)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/static", Static(directory=config.WEB_DIR), name="static")

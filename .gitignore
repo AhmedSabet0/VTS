@@ -20,3 +20,6 @@ remote_auth.json
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Downloaded map tiles
+maptiles/

@@ -1,5 +1,41 @@
 # Changelog
 
+## 4.2.0, 2026-12-25
+- **White and light blue theme**, on the blues of the GET Group logo (#006EB8, #388EC7, #63A6D3, #9AC5E2, #DCEBF5): navigation, top bar, map labels and controls, tooltips, the simulator and the sign-in page. Red, amber and green stay for status only.
+- The device console and the host command prompt are white with dark text, like the CLI tab in Packet Tracer.
+- New **Light** map style in the same colours, beside Satellite, Terrain and Dark. Satellite stays the default.
+- Fixed: the incident bar slid under the map's style switch, and a command echoed in the console was drawn as a box.
+
+## 4.1.0, 2026-12-24
+- **The map is a satellite map.** The ground is Sentinel-2 imagery (EOX, CC BY 4.0, 10 m per pixel) on real relief, drawn from tiles at the detail the view needs, with a colour correction for the desert. Three looks: Satellite, Terrain, Dark. North is up, the whole canal fills the window, and it moves like a map: drag to pan, scroll to zoom at the cursor, right-drag to tilt and turn, with a compass, a scale bar and the position under the cursor.
+- **The browser never contacts a tile provider.** `app/basemap.py` serves the tiles, downloads each one once, and fills its cache on the first start (about 750 tiles, `maptiles` volume). It only ever fetches tiles inside the canal zone. Without internet the built-in map takes over: `web3d/data/basemap.mbtiles`, painted by `tools/3d/build_basemap.py` from NASA water data at 30 m, Blue Marble and Natural Earth.
+- The canal line, the ships and the kilometre marks follow the real channel; the old line was up to about a kilometre off. The channel opened in 2015 is drawn too.
+- Sites are markers from afar, grouped when they would overlap and coloured by the worst state in the group, and models with shadows up close. WAN links are drawn from every site to its data centers, one transport on each side, with the direction of traffic; red when down.
+- Clicking a site flies to it on the map and opens its sheet; **Open site topology** (or a second click) goes inside, as before.
+- **Set position**: an admin puts a site on its exact spot by clicking the photo. Stored in the `settings` table (`map_sites`), for everyone, without a build.
+- **One design for every page**: a shared navigation, top bar with live counts, search and account menu (`web/shell.css`, `web/shell.js`), one palette and typeface (IBM Plex, bundled). It replaces the dark pages, the nautical-chart frame of the 3D view and the separate look of the simulator.
+- **Overview** page: a sentence that says what is wrong, the sites along the canal by kilometre, problems, both WAN transports of every branch with latency and loss, the slowest and busiest devices, the latest events.
+- Search from every page, by name or address (`/` puts the cursor there). New sign-in page. The phone layout has its navigation at the bottom.
+- One name per site everywhere: KAP, Tosson and Irsal were spelled two ways.
+- Scripts and styles are revalidated on every load, so an upgrade never mixes old and new files.
+- `/3d/?site=BR-KAP` opens a site on the map. Tests: `tests/test_map.py`, `tests/test_map_ui.py`.
+
+## 4.0.0, 2026-12-23
+- **New name: NetTwin** (was VTS Monitor). Pages, image (`nettwin:latest`), binary, log names and cookie follow it, so everybody signs in once more after the upgrade. The PostgreSQL database and user stay `vtsmon`, an existing `vtsmon.db` is still picked up, and the key that encrypts SNMP secrets is unchanged: nothing has to be migrated.
+- **Packet simulator** (`/3d/?view=sim`): simple and complex PDUs, realtime and simulation modes with Back / Play / Forward, an event list with type filters, per-device PDU details (OSI layers with the decision at each one, inbound and outbound headers down to 802.1Q, ARP and the IPsec tunnel), a PDU list with status, reason, periodic PDUs and scenarios, cable cutting, device power, moving a cable to its backup port, host command prompt, firewall rules, live state from the monitor, and a connectivity check over all sites and hosts.
+- **One forwarding engine** (`web3d/assets/js/sim/engine.js`): VLANs and trunks, spanning tree, LACP bundles, switch stacks, FortiGate HA and virtual domains, ARP and MAC learning, OSPF shortest paths with costs, externals and the down bit, tracked statics, OMP path selection, and mpls / private1 tunnels that are up only while the underlay carries them both ways. The 3D packet path and `ping` / `traceroute` in the console now use it too, instead of three separate approximations; the old "Firewall open" switch is gone because the path through the firewall is resolved.
+- Console baseline: ports that face dot1q sub-interfaces are trunks, and the management links between the underlay switches and the edges are routed, as the design needs. The port mapping alone names one VLAN per port.
+- `POST /api/tools/ping`: a real ping from the server, for addresses in the topology only.
+- The remote password is documented (README section 12) and covered by `tests/test_api.py`.
+- Engine tests: `node --test tests/engine.test.mjs`.
+
+## 3.4.0, 2026-12-16
+- **Server push.** `GET /api/stream` streams the `/api/state` payload over server-sent events the moment `STATE` changes, and both front ends (2D `web/app.js`, 3D `web3d/.../live.js`) read it through `EventSource` instead of polling every 4 s. The poll is kept as the fallback: it takes over when the stream cannot open, when it errors, and when a watchdog sees no frame or ping for 20 s, and it stops again as soon as a frame arrives. The 2D header and the 3D Live card show which one is in use (`stream` / `poll 4 s`).
+- **Traps and syslog change state at once.** A parsed `link_down` / `link_up` / `link_admin_down` now writes the port's `oper` in `STATE` immediately, records that it came from the trap, bumps the version and re-evaluates the engine (coalesced, so a burst costs one or two passes). A reload or shutdown the device announces (`%SYS-5-RELOAD`, `%SYS-2-SHUTDOWN`) marks that device down at once. The pollers stay the authority and overwrite the trap's value on the next pass.
+- **First-run discovery** (`app/discover.py`): on the first start the monitor probes every management address the design already carries, tries the candidate SNMP communities, sweeps the management /24s for what the design does not name, and fills `device_cfg` for what answered, so 60 devices no longer have to be configured by hand. It never writes over an SNMP credential that is already set, never touches a device that did not answer, and reports all four groups at `GET /api/setup/status` (re-run with `POST /api/setup/discover`). New settings block `setup`, new env `AUTO_SETUP`, `SETUP_COMMUNITIES`, `SETUP_SNMP_PORT`.
+- Receiver status (`logs.RECV`) is now reported by `GET /api/logs/stats`, so a trap or syslog port that another process owns (Zabbix on 162) is visible instead of silent.
+- `docs/deploy-zabbix.md`: what has to be different on the Zabbix server (port conflicts, NET_RAW, SSE behind nginx, discovery env). No database migration: one `settings` row is added by the existing merge.
+
 ## 3.3.0, 2026-12-10
 - Click a site on the map (its tower, building, label or its name in the sites list) and the camera flies into it, then the site's own physical topology opens in place: its routers, firewalls, switches, hosts and cabling with every other site hidden, framed and ready to click. "Back to map" (or Escape) pulls back out to the same spot on the map. Picking another site from the list while inside jumps straight into that one; a device found by search opens inside its site.
 - Map view in the 3D chart, now the first view: the whole canal zone and the eastern Delta as a 3D map (coast, Mediterranean, Lake Manzala, Lake Timsah, the Bitter Lakes, Gulf of Suez, Nile branches, towns, highways and railways from Natural Earth, bundled, no internet needed). The map fades into the background instead of ending at an edge.

@@ -16,7 +16,7 @@ from . import config, engine, logs, topo
 from .db import Finding, Session
 from .state import SEVERITIES, STATE, now
 
-log = logging.getLogger("vtsmon.rca")
+log = logging.getLogger("nettwin.rca")
 OPEN = {}        # finding key -> id
 CACHE = {}       # finding key -> last dict (for the UI and the agent)
 LISTENERS = []   # callbacks(new finding dict) e.g. the AI auto-analysis

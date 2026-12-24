@@ -1,10 +1,12 @@
-# VTS Monitor
+# NetTwin
 
-نظام مراقبة لشبكة الـ VTS، متفصّل على الشبكة دي بالظبط:
+نسخة حية (digital twin) من شبكة الـ VTS في قناة السويس: مراقبة، واختبار، ومحاكاة للـ packets، ورسمة 3D، كلهم على نفس الـ topology.
 
 - **بياخد من الأجهزة نفسها:** ping كل 30 ثانية، وSNMP كل دقيقة من كل راوتر وسويتش وفايروول. بيقرا حالة كل بورت والـ traffic والـ errors، والـ CPU والـ memory والـ uptime، وحالة أعضاء الـ stack، وحالة الـ HA في الـ FortiGate.
-- **رسمة 3D للقناة كلها (الصفحة الرئيسية):** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من **2D map**.
-- **Map (أول ما تفتح الـ 3D):** كل المواقع على خريطة 3D للقناة: الـ DCs والـ Control Center والمكاتب مباني، ومواقع الرادار برج رادار بيلف. لون القاعدة تحت كل موقع هو حالته live (أخضر كله شغال، برتقاني فيه host واقع، أحمر فيه جهاز واقع وبينبض). اضغط على أي موقع (البرج أو المبنى أو اسمه) والكاميرا تدخل جواه، ويفتحلك الـ physical topology بتاعه لوحده: الراوترات والفايروولات والسويتشات والـ hosts والكابلات، وباقي المواقع مستخبية. **Back to map** أو Escape بيرجعك على الخريطة في نفس المكان. الخريطة مرسومة من Natural Earth جوه الملفات، فبتشتغل من غير إنترنت.
+- **Topology:** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من زرار **2D**.
+- **Map (الصفحة الرئيسية):** كل المواقع على صورة قمر صناعي حقيقية للقناة، ومعاها ارتفاعات الأرض. من بعيد كل موقع marker لونه حالته live، والمواقع القريبة من بعض بتتجمع في marker واحد. ولما تقرّب بيبقى برج رادار أو مبنى بضل. اضغط على موقع تطير له ويفتحلك بياناته، و**Open site topology** بيدخلك جوه الأجهزة والكابلات. خطوط الـ MPLS والـ Private1 مرسومة بين المواقع وبتحمرّ لما تقع. فيه 4 أشكال: **Satellite** و**Terrain** و**Light** (أبيض وأزرق فاتح زي الواجهة) و**Dark** (التفاصيل في الجزء 13).
+- **Overview:** حالة الشبكة كلها في شاشة واحدة: المواقع على خط القناة بالكيلو، والـ problems، والـ WAN links لكل موقع، وأبطأ الأجهزة وأكترها ضغط، وآخر الـ events.
+- **Packet simulator:** workspace كامل لاختبار أي connection، خطوة بخطوة من جهاز لجهاز (الجزء 11).
 - **الـ topology live:**
   - الجهاز اللي واقع بيتشطب على الرسمة بـ X أحمر، والـ links بتاعته بتبقى أحمر متقطّع.
   - الأجهزة اللي اتعزلت بسببه بتبان رمادي متقطّع ومكتوب عليها "behind" اسم الجهاز اللي هو السبب. فإنت بتشوف السبب الحقيقي بس، والـ alert بيوصلك عنه هو بس.
@@ -24,12 +26,12 @@
 **المطلوب:** Linux VM عليها Docker وDocker Compose، وتوصل للـ management IPs بتاعة الأجهزة (`100.125.x.x` و`100.64/65.x.x` والـ firewalls).
 
 ```bash
-cd vtsmon
+cd nettwin
 cp .env.example .env
 nano .env                    # غيّر DB_PASSWORD و ADMIN_PASSWORD و SECRET_KEY
 openssl rand -base64 48      # حط الناتج في SECRET_KEY
 docker compose up -d --build
-docker compose logs -f app   # لحد ما تشوف: VTS Monitor ready
+docker compose logs -f app   # لحد ما تشوف: NetTwin ready
 ```
 
 افتح `http://SERVER-IP:8080` وادخل بالـ ADMIN_USER والـ ADMIN_PASSWORD.
@@ -47,10 +49,10 @@ docker compose logs -f app   # لحد ما تشوف: VTS Monitor ready
 # على الجهاز اللي عليه إنترنت
 docker compose build
 docker pull postgres:16-alpine
-docker save vtsmon:latest postgres:16-alpine | gzip > vtsmon-images.tar.gz
+docker save nettwin:latest postgres:16-alpine | gzip > nettwin-images.tar.gz
 
-# انقل الملف ده وفولدر vtsmon للسيرفر، وبعدين على السيرفر:
-docker load < vtsmon-images.tar.gz
+# انقل الملف ده وفولدر المشروع للسيرفر، وبعدين على السيرفر:
+docker load < nettwin-images.tar.gz
 docker compose up -d          # من غير --build
 ```
 
@@ -86,14 +88,14 @@ docker compose up -d          # من غير --build
 ### Cisco IOS XE (C9200L / C9300)، SNMPv3
 
 ```
-ip access-list standard SNMP-VTSMON
+ip access-list standard SNMP-NETTWIN
  permit <MONITOR-IP>
-snmp-server view VTSMON iso included
-snmp-server group VTSMON v3 priv read VTSMON access SNMP-VTSMON
-snmp-server user vtsmon VTSMON v3 auth sha <AUTH-PASS> priv aes 128 <PRIV-PASS>
+snmp-server view NETTWIN iso included
+snmp-server group NETTWIN v3 priv read NETTWIN access SNMP-NETTWIN
+snmp-server user nettwin NETTWIN v3 auth sha <AUTH-PASS> priv aes 128 <PRIV-PASS>
 ```
 
-ولو هتستخدم v2c: `snmp-server community <COMMUNITY> RO SNMP-VTSMON`
+ولو هتستخدم v2c: `snmp-server community <COMMUNITY> RO SNMP-NETTWIN`
 
 ### SD-WAN edges (ISR1100 وC8300 في controller mode)
 
@@ -102,8 +104,8 @@ snmp-server user vtsmon VTSMON v3 auth sha <AUTH-PASS> priv aes 128 <PRIV-PASS>
 ### Catalyst 1300
 
 ```
-snmp-server group VTSMON v3 priv read Default
-snmp-server user vtsmon VTSMON v3 auth sha <AUTH-PASS> priv <PRIV-PASS>
+snmp-server group NETTWIN v3 priv read Default
+snmp-server user nettwin NETTWIN v3 auth sha <AUTH-PASS> priv <PRIV-PASS>
 ```
 
 الـ syntax بيختلف شوية حسب الـ firmware، فجرّبه على جهاز واحد الأول.
@@ -115,7 +117,7 @@ config system snmp sysinfo
     set status enable
 end
 config system snmp user
-    edit "vtsmon"
+    edit "nettwin"
         set queries enable
         set security-level auth-priv
         set auth-proto sha256
@@ -186,7 +188,7 @@ python tools/3d/build_data.py <فولدر الـ port mapping> <IP_List.xlsx>
 
 ده بيكتب `web3d/data/network-data.js`. لو شغال بـ Docker، اعمل `docker compose up -d --build`.
 
-**أماكن المواقع على الـ Map:** في `web3d/data/geo-sites.js`، كل موقع له `lat` و `lon`. الرادارات متحطوطة بالتقريب من كيلو القناة بتاعها، والمكاتب في المدينة الصح بس مش في المبنى بالظبط. علشان تظبط أي موقع: افتحه على Google Maps، كليك يمين على البرج أو المبنى، انسخ الرقمين وحطهم في الملف، وخلّي `exact: true`. وبعدين `docker compose up -d --build`. الخريطة نفسها (`web3d/data/geo-map.js`) بتتعمل بـ `tools/3d/build_geo.py` ومش محتاج تلمسها.
+**أماكن المواقع على الـ Map:** الأماكن اللي جاية مع البرنامج تقريبية (في `web3d/data/geo-sites.js`). علشان تظبط أي موقع: افتحه على الخريطة وهو Admin، دوس **Set position**، اضغط على المبنى أو البرج في صورة القمر الصناعي، ودوس **Save position**. المكان بيتحفظ في الـ database وبيظهر لكل الناس، ومش محتاج build.
 
 ---
 
@@ -197,7 +199,7 @@ python tools/3d/build_data.py <فولدر الـ port mapping> <IP_List.xlsx>
 - **Backup:**
 
 ```bash
-docker compose exec db pg_dump -U vtsmon vtsmon | gzip > vtsmon-$(date +%F).sql.gz
+docker compose exec -T db pg_dump -U vtsmon vtsmon | gzip > nettwin-$(date +%F).sql.gz
 ```
 
 ---
@@ -207,6 +209,7 @@ docker compose exec db pg_dump -U vtsmon vtsmon | gzip > vtsmon-$(date +%F).sql.
 - كل الصفحات والـ API محتاجين login. فيه نوعين users: `admin` بيعدّل، و`viewer` بيشوف بس. الاتنين يقدروا يعلّموا الكابلات Moved.
 - الـ SNMP secrets متشفّرة في الـ database، ومش بترجع للـ browser.
 - الـ login بيتقفل 5 دقايق بعد 8 محاولات غلط.
+- الباسورد ممكن يتغيّر من أي مكان عن طريق الـ remote password (الجزء 12).
 - **لو هتفتحه برّه الـ NOC:** حطه ورا reverse proxy بـ HTTPS (nginx مثلاً) وخلّي `COOKIE_SECURE=1`.
 
 ---
@@ -344,8 +347,9 @@ docker save ollama/ollama:latest | gzip > ollama-image.tar.gz
 
 # on the monitor server (GPU: install the NVIDIA driver and NVIDIA Container Toolkit first)
 docker load < ollama-image.tar.gz
-docker volume create vtsmon_ollama
-docker run --rm -v vtsmon_ollama:/data -v $PWD:/in alpine tar xzf /in/ollama-models.tgz -C /data
+# the volume name starts with the project folder name: check it with "docker compose config --volumes" and "docker volume ls"
+docker volume create nettwin_ollama
+docker run --rm -v nettwin_ollama:/data -v $PWD:/in alpine tar xzf /in/ollama-models.tgz -C /data
 docker compose --profile ai up -d
 ```
 
@@ -361,14 +365,80 @@ docker compose --profile ai up -d
 
 ---
 
+## 11. الـ Packet simulator
+
+من الـ 3D أو من أي صفحة دوس **Simulator**، أو افتح `/3d/?view=sim`.
+
+- **Simple PDU:** اضغط على الـ source وبعدين الـ destination. ده ping رايح جاي.
+- **Complex PDU:** اختار الـ application (HTTP وHTTPS وSSH وRDP وDNS وSNMP وغيرهم) والـ ports والـ TTL والـ size، ومرة واحدة أو periodic.
+- **Simulation mode:** زرار **Forward** بيحرّك كل الـ PDUs جهاز واحد، و**Play** بيمشّيهم لوحدهم، و**Back** بيرجّع خطوة. **Realtime** بيجيب النتيجة على طول.
+- **Event list:** كل خطوة بالوقت والجهاز والنوع. اضغط على النوع تفتح الـ PDU: الـ OSI layers والقرار اللي الجهاز أخده في كل layer، والـ headers الداخلة والخارجة (Ethernet و802.1Q وIP وICMP وTCP وUDP وARP والـ IPsec tunnel).
+- **PDU list:** النتيجة (Successful أو Failed) والسبب، وتقدر تعمل Fire تاني أو Edit أو تشوفه على الـ 3D، وكذا scenario.
+- **Cut cable وPower:** اقطع كابل أو اطفي جهاز. الـ OSPF والـ OMP والـ tunnels والـ spanning tree بيتحسبوا من جديد على طول، فبتشوف الـ failover بجد.
+- **الأجهزة:** اضغط على أي جهاز تشوف الـ interfaces والـ routing table والـ ARP والـ MAC table والـ tunnels، وتفتح الـ CLI. أي حاجة تغيّرها في الـ CLI بتأثر على الـ packets. على الـ hosts فيه command prompt فيه `ping` و`tracert` و`tnc` و`ipconfig` و`arp -a`.
+- **الـ firewall:** الـ policy table بتاعة الـ FortiGate مش موجودة في الملفات، فالـ traffic مسموح بافتراض ومكتوب كده. من تاب **Policy** تقدر تضيف rules وتخلّي الـ default deny.
+- **Backup cables:** بيبيّن البورتات الاحتياطية اللي في الـ port mapping. اضغط على واحد وانقل الكابل عليه.
+- **Cold start:** بيبدأ والـ ARP والـ MAC tables فاضية، فبتشوف الـ ARP وبتشوف أول packet بيقع عند الراوتر زي الحقيقة.
+- **Live state:** أي جهاز واقع في المراقبة بيبقى واقع في الـ simulator كمان.
+- **Check connectivity:** بيختبر كل المواقع مع بعض، وكل host مع الـ gateway بتاعه، أو source واحد مع كل الـ hosts، وبيقول السبب لكل حاجة مش شغالة.
+- **Real ping:** من شاشة أي جهاز، ping حقيقي من السيرفر نفسه، علشان تقارن المفروض بالواقع. شغال على العناوين اللي في الـ topology بس.
+
+**بيتحسب من إيه؟** الكابلات والـ VLANs من الـ port mapping، والعناوين والـ routing من الـ LLD والـ CLI، والـ gateways من الـ IP list. الوقت في الـ simulator بيعدّ أجهزة (1 ms لكل جهاز)، مش latency حقيقي. الـ OSPF والـ OMP والـ BFD بيتحسبوا، ومش بيظهروا كـ packets في الـ event list.
+
+**الاختبارات:** `node --test tests/engine.test.mjs` للـ engine، و`python tests/test_api.py` للـ API.
+
+---
+
+## 12. تغيير الباسورد من أي مكان
+
+الـ remote password بيخلّي الباسورد يتقري من ملف JSON على الإنترنت (زي GitHub secret Gist)، فتقدر تغيّره من الموبايل من غير ما تدخل على السيرفر.
+
+1. افتح `tools/auth-generator.html` على جهازك، واكتب الباسورد الجديد، ودوس **Generate**. الملف فيه hash بس، مش الباسورد.
+2. حط الـ JSON في secret Gist على GitHub.
+3. في `.env` على السيرفر:
+   ```ini
+   REMOTE_AUTH_URL=https://gist.github.com/USER/GIST_ID
+   REMOTE_AUTH_REQUIRED=0
+   REMOTE_AUTH_TTL=60
+   ```
+4. بعد كده أي تغيير في الـ Gist بيتطبّق خلال دقيقة تقريباً. زوّد `session_version` علشان تخرّج كل اللي داخلين. و`enabled: false` بيقفل الدخول خالص.
+
+- **الباسورد ده واحد لكل الـ users** طول ما الـ URL محطوط، والباسوردات اللي في الـ database مش بتشتغل.
+- **السيرفر لازم يوصل لـ `api.github.com` و`gist.githubusercontent.com`** على 443.
+- **`REMOTE_AUTH_REQUIRED=1`:** لو الإنترنت وقع، محدش هيعرف يدخل بعد حوالي 3 دقايق، حتى لو الشبكة الداخلية شغالة. المراقبة والـ alerts بيفضلوا شغالين. **`0`:** آخر باسورد معروف بيفضل شغال، ولو السيرفر عمل restart من غير إنترنت بيرجع لباسوردات الـ database.
+- **الـ protected build** (`Dockerfile.protected` مع `REMOTE_AUTH_URL`) بيثبّت الـ URL جوه البرنامج ودايماً required. لازم اللي هيستلم السيستم يبقى عارف إن الدخول بيتقفل ويتفتح من بره.
+
+---
+
+## 13. الخريطة
+
+- **الصور بتيجي منين:** Sentinel-2 cloudless بتاعة شركة EOX (ترخيص CC BY 4.0، دقة 10 متر). السيرفر هو اللي بينزّلها ويخزّنها، والمتصفح بيكلم السيرفر بتاعك بس.
+- **أول تشغيل:** السيرفر بينزّل حوالي 750 tile في الخلفية (القناة كلها، وزوم قريب حوالين كل موقع) في volume اسمه `maptiles`. بعدها الخريطة بتشتغل حتى لو النت قطع.
+- **سيرفر من غير إنترنت:** الخريطة المدمجة (**Terrain**) بتشتغل لوحدها. المياه والسواحل فيها حقيقية من بيانات NASA، بس الزراعة والمباني مرسومة بالتقريب. ولو عايز الصور الحقيقية هناك، انقل فولدر الـ `maptiles` من سيرفر عنده نت.
+- **مركب الـ Sample ships:** للشكل والمقياس بس، مش AIS حقيقي. بتقفلها من الـ Map legend.
+- **الارتفاعات** متكبّرة 2.4 مرة علشان الجبال تبان.
+
+| في الـ `.env` | معناه |
+|---|---|
+| `MAP_ONLINE=0` | السيرفر مايطلعش برا خالص، وتشتغل بالخريطة المدمجة |
+| `MAP_PREFETCH=0` | ينزّل اللي بتتفرج عليه بس |
+| `MAP_CACHE_DIR` | مكان تخزين الصور |
+| `MAP_SAT_URL` و`MAP_SAT_ATTRIBUTION` | مصدر صور تاني، بصيغة `{z}/{x}/{y}` |
+| `MAP_BASE_FILE` | ملف MBTiles بتاعك بدل الخريطة المدمجة |
+
+---
+
 ## الملفات
 
 ```
 app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
-                logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
-web/            الواجهة 2D والصفحات، ومعاها analysis.js (Analysis وLogs)
+                basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
+web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). overview.js وanalysis.js
 web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor
+                assets/js/map/: أرضية الخريطة (tiles.js) والخطوط والمراكب (overlays.js)
+                assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)
 topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
-tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel
-tests/          fake_agent.py: SNMP agent وهمي للتجربة
+tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة
+tests/          engine.test.mjs وtest_api.py وtest_map.py، ومن المتصفح test_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
+docs/           DEPLOY.md: التركيب والتحديث على السيرفر
 ```

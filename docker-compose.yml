@@ -3,6 +3,7 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
+      # the database keeps its first name, vtsmon, so an existing volume opens after the upgrade
       POSTGRES_DB: vtsmon
       POSTGRES_USER: vtsmon
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
@@ -16,7 +17,7 @@ services:
 
   app:
     build: .
-    image: vtsmon:latest
+    image: nettwin:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -24,6 +25,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://vtsmon:${DB_PASSWORD}@db:5432/vtsmon
+      MAP_CACHE_DIR: /data/maptiles
     cap_add:
       - NET_RAW          # ICMP ping
     ports:
@@ -33,6 +35,7 @@ services:
       - "162:1162/udp"   # SNMP traps
     volumes:
       - ./topology:/app/topology:ro
+      - maptiles:/data/maptiles     # satellite tiles, downloaded once
 
   # Local AI model (optional): docker compose --profile ai up -d
   # Needs an NVIDIA GPU with the NVIDIA Container Toolkit; remove the "deploy" block to run on CPU.
@@ -55,4 +58,5 @@ services:
 
 volumes:
   pgdata:
+  maptiles:
   ollama:

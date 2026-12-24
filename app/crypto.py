@@ -11,6 +11,7 @@ from . import config
 
 
 def _fernet():
+    # "vtsmon:" is part of the key: changing it would make every stored SNMP secret unreadable
     key = hashlib.sha256(("vtsmon:" + config.SECRET_KEY).encode()).digest()
     return Fernet(base64.urlsafe_b64encode(key))
 

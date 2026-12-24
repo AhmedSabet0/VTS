@@ -8,7 +8,7 @@ import httpx
 
 from .state import STATE
 
-log = logging.getLogger("vtsmon.alerts")
+log = logging.getLogger("nettwin.alerts")
 
 
 def _cfg():
@@ -34,7 +34,7 @@ async def send(subject, body):
 async def _email(e, subject, body):
     try:
         msg = EmailMessage()
-        msg["From"] = e.get("sender") or "vtsmon@localhost"
+        msg["From"] = e.get("sender") or "nettwin@localhost"
         msg["To"] = e.get("to")
         msg["Subject"] = subject
         msg.set_content(body)

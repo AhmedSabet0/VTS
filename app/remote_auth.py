@@ -11,7 +11,7 @@ import httpx
 
 from . import config, crypto
 
-log = logging.getLogger("vtsmon.remote_auth")
+log = logging.getLogger("nettwin.remote_auth")
 
 _GIST_RX = re.compile(r"^https?://gist\.github(?:usercontent)?\.com/(?:[^/]+/)?([0-9a-fA-F]{16,64})(?:/|$)")
 _LOCK = asyncio.Lock()
@@ -45,7 +45,7 @@ def _parse_policy(data) -> dict:
 
 async def _fetch_from_network(url: str, etag: str | None):
     gid = _gist_id(url)
-    headers = {"Accept": "application/vnd.github+json", "Cache-Control": "no-cache", "User-Agent": "vtsmon"}
+    headers = {"Accept": "application/vnd.github+json", "Cache-Control": "no-cache", "User-Agent": "nettwin"}
     if etag:
         headers["If-None-Match"] = etag
 
@@ -64,7 +64,7 @@ async def _fetch_from_network(url: str, etag: str | None):
             # Fallback to raw gist URL if API rate-limited (403/429)
             raw_url = url if "gist.githubusercontent.com" in url else f"https://gist.githubusercontent.com/raw/{gid}"
             sep = "&" if "?" in raw_url else "?"
-            r2 = await cli.get(f"{raw_url}{sep}cb={int(time.time())}", headers={"Cache-Control": "no-cache", "User-Agent": "vtsmon"})
+            r2 = await cli.get(f"{raw_url}{sep}cb={int(time.time())}", headers={"Cache-Control": "no-cache", "User-Agent": "nettwin"})
             r2.raise_for_status()
             return _parse_policy(r2.json()), None
 

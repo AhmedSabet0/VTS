@@ -308,6 +308,28 @@ const LFW = {
     ],
   ],
 };
+/* What each FortiGate holds in layer 3, per virtual domain, as VLAN -> address. The tables above
+   say it in words for the reader; the packet simulator needs it as data. Server gateways are not
+   listed: they come from the gateway column of the IP list. */
+const FWL3 = {
+  "DC-ISMAILIA": {
+    TRANSPORT: { 2: "100.64.12.3/31", 4: "100.64.12.7/31", 5: "100.64.12.9/31", 6: "100.64.12.11/31", 7: "100.64.12.13/31" },
+    SERVICE: { 8: "100.64.12.15/31", 9: "100.64.12.17/31", 20: "100.64.75.3/29" },
+  },
+  "DC-PORTSAID": {
+    TRANSPORT: { 2: "100.64.13.3/31", 4: "100.64.13.7/31", 5: "100.64.13.9/31" },
+    SERVICE: { 8: "100.64.13.11/31" },
+  },
+  "DC-SUEZ": {
+    TRANSPORT: { 2: "100.64.14.3/31", 4: "100.64.14.7/31", 5: "100.64.14.9/31" },
+    SERVICE: { 8: "100.64.14.11/31" },
+  },
+  "CC-ISMAILIA": { SERVICE: { 21: "100.64.75.10/30" } },
+};
+/* OSPF cost on the firewall side: VLAN 9 to CE02 is the standby path (LLD) */
+const FW_COST = { "DC-ISMAILIA": { 9: 100 } };
+/* the low address of each inter-DC /31 is on the first DC named */
+const DCI_LOW = { "DC-ISMAILIA~DC-PORTSAID": "DC-ISMAILIA", "DC-ISMAILIA~DC-SUEZ": "DC-ISMAILIA", "DC-PORTSAID~DC-SUEZ": "DC-SUEZ" };
 const LUSW = {
   "DC-ISMAILIA": [
     ["Lo99", "100.127.0.1", ""],
@@ -317,7 +339,8 @@ const LUSW = {
     ["Site block", "100.64.99.0/27", "Cat A, Marina, CC on mpls"],
     ["Site block", "100.64.97.0/28", "Cat B on mpls"],
     ["VLAN 9", "100.65.0.0/29", "ESXi and controller management (VPN 512)"],
-    ["Gi1/0/3, Gi2/0/3", "100.125.1.0/29", "peers with CE VPN 500 (OSPF 500)"],
+    ["Gi1/0/3", "100.125.1.2/31", "to CE01 VPN 500, OSPF cost 1"],
+    ["Gi2/0/3", "100.125.1.0/31", "to CE02 VPN 500, OSPF cost 100"],
   ],
   "DC-PORTSAID": [
     ["Lo99", "100.127.0.2", ""],
@@ -326,6 +349,7 @@ const LUSW = {
     ["VLAN 2 (Po2)", "100.64.13.2/31", "to FW TRANSPORT"],
     ["Site block", "100.64.98.0/27", "Cat A, Marina, CC on private1"],
     ["VLAN 9", "100.65.0.8/29", "ESXi and controller management"],
+    ["Gi1/0/3", "100.125.1.5/31", "to CE01 VPN 500, OSPF cost 100"],
   ],
   "DC-SUEZ": [
     ["Lo99", "100.127.0.3", ""],
@@ -333,6 +357,7 @@ const LUSW = {
     ["DCI to Port Said", "100.64.100.4/31", ""],
     ["VLAN 2 (Po2)", "100.64.14.2/31", "to FW TRANSPORT"],
     ["Site block", "100.64.96.0/28", "Cat B on private1"],
+    ["Gi1/0/3", "100.125.1.7/31", "to CE01 VPN 500, OSPF cost 300"],
   ],
 };
 const LDCINFO = {
@@ -468,7 +493,7 @@ function logicalBlocks(d) {
     if (k === "CC-ISMAILIA")
       v1.push(
         ["Gi0/0/2.21", "100.64.75.9/30", "to CC firewall 100.64.75.10"],
-        ["Static", "10.1.5.0/24, 10.3.3.0/24", "GOV / Terminal 6 backup, not tracked"]
+        ["Static", "10.1.5.0/24, 10.3.3.0/24", "via 100.64.75.10, GOV / Terminal 6 backup, not tracked"]
       );
     v1.push(["Lo0", L.lo0, "VPN 1 loopback"]);
     return [

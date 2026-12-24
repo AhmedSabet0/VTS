@@ -9,7 +9,7 @@ from sqlalchemy import select
 from . import config, crypto
 from .db import Session, Setting, User, engine, init_db
 
-log = logging.getLogger("vtsmon.passwords")
+log = logging.getLogger("nettwin.passwords")
 SYNC_KEY = "auth_sync"
 
 

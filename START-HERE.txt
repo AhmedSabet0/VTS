@@ -1,0 +1,24 @@
+NetTwin
+=======
+
+What this is
+  A live twin of the Suez Canal VTS network: monitoring, a 3D chart and a packet simulator
+  on the same topology.
+
+Try it (demo data, nothing is sent to the network)
+  Python 3.11 or newer, or Docker.
+
+  Windows   double-click run-demo.bat, open http://localhost:8080, sign in with admin / admin12345
+  Linux     python3 -m venv .venv
+            .venv/bin/pip install -r requirements.txt
+            DEMO_MODE=1 ADMIN_USER=admin ADMIN_PASSWORD=admin12345 SECRET_KEY=any-long-random-string \
+              .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8080
+
+Packet simulator, in one line
+  Simulator -> Simple PDU -> click a source -> click a destination -> Forward, or Play.
+
+Put it on a server
+  docs/DEPLOY.md
+
+Everything else
+  README.md

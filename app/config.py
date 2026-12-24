@@ -23,9 +23,12 @@ except ImportError:
 
 
 def _default_db_url():
+    """nettwin.db, unless this folder already holds the database of a build from before the rename."""
+    base = APP_DIR if FROZEN else "."
+    name = "vtsmon.db" if os.path.isfile(os.path.join(base, "vtsmon.db")) else "nettwin.db"
     if FROZEN:
-        return "sqlite+aiosqlite:///" + os.path.join(APP_DIR, "vtsmon.db").replace(os.sep, "/")
-    return "sqlite+aiosqlite:///./vtsmon.db"
+        return "sqlite+aiosqlite:///" + os.path.join(APP_DIR, name).replace(os.sep, "/")
+    return f"sqlite+aiosqlite:///./{name}"
 
 
 def _default_topology():
@@ -51,6 +54,26 @@ TIMEZONE = os.getenv("TZ", "Africa/Cairo")
 SYSLOG_PORT = int(os.getenv("SYSLOG_PORT", "5514"))  # compose maps 514/udp+tcp to it
 TRAP_PORT = int(os.getenv("TRAP_PORT", "1162"))      # compose maps 162/udp to it
 RCA_INTERVAL = int(os.getenv("RCA_INTERVAL", "20"))
+# First-run discovery (app/discover.py): probe the management addresses in the design and fill
+# the SNMP credentials nobody typed yet. AUTO_SETUP=0 turns it off; SETUP_COMMUNITIES is the
+# candidate list to try, comma separated, in order.
+AUTO_SETUP = _bool("AUTO_SETUP", "1")
+SETUP_COMMUNITIES = [c.strip() for c in os.getenv("SETUP_COMMUNITIES", "").split(",") if c.strip()]
+SETUP_SNMP_PORT = int(os.getenv("SETUP_SNMP_PORT", "161"))
+
+# Map view (app/basemap.py). The browser gets every tile from this server; the server downloads
+# each one once and keeps it. MAP_ONLINE=0 never leaves the network and draws the built-in map.
+MAP_ONLINE = _bool("MAP_ONLINE", "1")
+MAP_PREFETCH = _bool("MAP_PREFETCH", "1")
+MAP_CACHE_DIR = os.getenv("MAP_CACHE_DIR", "").strip() or os.path.join(APP_DIR, "maptiles")
+MAP_BASE_FILE = os.getenv("MAP_BASE_FILE", "").strip() or os.path.join(BUNDLE_DIR, "web3d", "data", "basemap.mbtiles")
+MAP_SAT_URL = os.getenv("MAP_SAT_URL", "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg").strip()
+MAP_SAT_MAXZOOM = int(os.getenv("MAP_SAT_MAXZOOM", "14"))
+MAP_SAT_ATTRIBUTION = os.getenv("MAP_SAT_ATTRIBUTION", "").strip() or (
+    '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by '
+    '<a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> '
+    '(Contains modified Copernicus Sentinel data 2016 &amp; 2017)')
+MAP_DEM_URL = os.getenv("MAP_DEM_URL", "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png").strip()
 
 
 def _load_locked_remote_auth():

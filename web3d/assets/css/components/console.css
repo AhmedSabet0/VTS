@@ -8,18 +8,12 @@
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: #0b1220;
-  color: #d6e2f2;
-  border: 1px solid #2a3b55;
+  background: var(--nt-card);
+  color: var(--nt-text);
+  border: 1px solid var(--nt-line);
   border-radius: 10px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
-  font:
-    13px/1.45 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Consolas,
-    "Liberation Mono",
-    monospace;
+  box-shadow: var(--nt-float);
+  font: 13px/1.45 var(--nt-mono);
   overflow: hidden;
 }
 #term[hidden],
@@ -31,23 +25,18 @@
   align-items: center;
   gap: 10px;
   padding: 7px 8px 7px 14px;
-  background: #111b2d;
-  border-bottom: 1px solid #22324a;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  background: var(--nt-frame);
+  border-bottom: 1px solid var(--nt-frame-2);
+  font-family: var(--nt-sans);
 }
 #term header b {
   font-size: 13px;
-  color: #fff;
+  color: var(--nt-text);
   white-space: nowrap;
 }
 #term header span {
   font-size: 12px;
-  color: #8ea3c0;
+  color: var(--nt-text-2);
   flex: 1;
   min-width: 0;
   white-space: nowrap;
@@ -56,17 +45,16 @@
 }
 #term header button {
   font:
-    600 12px/1 system-ui,
-    sans-serif;
-  color: #cfe0f5;
-  background: #1b2a42;
-  border: 1px solid #2f4566;
+    500 12px/1 var(--nt-sans);
+  color: var(--nt-accent-2);
+  background: var(--nt-card);
+  border: 1px solid var(--nt-line);
   border-radius: 5px;
   padding: 6px 10px;
   cursor: pointer;
 }
 #term header button:hover {
-  background: #24385a;
+  background: var(--nt-tint);
 }
 #term header #tmClose {
   font-size: 17px;
@@ -84,44 +72,45 @@
   background: none;
 }
 #tmOut .cmd {
-  color: #fff;
+  color: var(--nt-accent-2);
+  font-weight: 600;
 }
 #tmOut .err {
-  color: #ff8a80;
+  color: #b51f26;
 }
 #tmOut .log {
-  color: #ffd27a;
+  color: #8a5200;
 }
 #tmOut .note {
-  color: #7fd7ff;
+  color: #006eb8;
 }
 #tmOut .dim {
-  color: #7f93ae;
+  color: var(--nt-text-3);
 }
 #tmLine {
   display: flex;
   align-items: center;
   padding: 6px 14px 8px;
-  border-top: 1px solid #1c2a40;
+  border-top: 1px solid var(--nt-line-2);
 }
 #tmPr {
-  color: #6ee7a8;
+  color: var(--nt-accent);
+  font-weight: 600;
   white-space: pre;
 }
 #tmLine .tmk {
   font:
-    600 11.5px/1 system-ui,
-    sans-serif;
-  color: #cfe0f5;
-  background: #1b2a42;
-  border: 1px solid #2f4566;
+    500 11.5px/1 var(--nt-sans);
+  color: var(--nt-accent-2);
+  background: var(--nt-frame);
+  border: 1px solid var(--nt-line);
   border-radius: 5px;
   padding: 5px 9px;
   margin-left: 6px;
   cursor: pointer;
 }
 #tmLine .tmk:hover {
-  background: #24385a;
+  background: var(--nt-tint);
 }
 #tmIn {
   flex: 1;
@@ -129,9 +118,9 @@
   background: transparent;
   border: 0;
   outline: 0;
-  color: #fff;
+  color: var(--nt-text);
   font: inherit;
-  caret-color: #6ee7a8;
+  caret-color: var(--nt-accent);
   padding: 2px 0;
   margin: 0;
 }
@@ -143,8 +132,8 @@
     "Segoe UI",
     Roboto,
     sans-serif;
-  color: #8094b0;
-  border-top: 1px solid #1c2a40;
+  color: var(--nt-text-2);
+  border-top: 1px solid var(--nt-line-2);
 }
 #tmHelp code {
   font:
@@ -152,8 +141,8 @@
     Menlo,
     Consolas,
     monospace;
-  color: #c3d5ec;
-  background: #16233a;
+  color: var(--nt-accent-2);
+  background: var(--nt-frame);
   padding: 1px 5px;
   border-radius: 4px;
   white-space: nowrap;
@@ -220,8 +209,8 @@
   line-height: 1;
   padding: 8px 12px;
   border-radius: 6px;
-  border: 1px solid var(--pc, #4fd8ff);
-  color: var(--pc, #4fd8ff);
+  border: 1px solid var(--pc, #006eb8);
+  color: var(--pc, #006eb8);
   background: transparent;
   cursor: pointer;
 }
@@ -270,7 +259,7 @@
 }
 .vl .vd strong,
 .vl td strong {
-  color: #ff6b5e;
+  color: var(--nt-bad);
   font-weight: 600;
 }
 .vl .vm {
@@ -331,4 +320,282 @@
 #simbar button {
   background: #c0392b;
   color: #fff;
+}
+
+/* ------------------------------------------------ the simulated change set
+   Amber, never red: these are changes someone made in the console, not live alarms.
+   Colours come from the theme tokens so the panel reads on the light chart as well as the dark one. */
+#simbar {
+  top: 118px;
+  background: #f6c65b;
+  border: 1px solid #c98a00;
+  color: #3a2a05;
+}
+/* The bar centres itself in the band between the site list and the open detail sheet, below
+   the map's style switch. When the band is too narrow for one row, the buttons drop to a second. */
+@media (min-width: 861px) {
+  #simbar {
+    top: calc(var(--bar-h) + 62px);
+    left: calc(var(--nav-w) + var(--rail-w) + var(--gut) * 2);
+    right: calc(var(--gut, 16px) + 12px);
+    width: fit-content;
+    margin: 0 auto;
+    transform: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+  }
+  body:has(#panel.open) #simbar {
+    right: calc(var(--gut) * 2 + var(--panel-w));
+  }
+  #sbTxt {
+    white-space: normal;
+  }
+}
+#simbar b {
+  color: #7a4f00;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+#simbar button {
+  background: #3a2a05;
+  color: #ffe9b8;
+}
+#panel header .simflag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #c98a00;
+  background: #f6c65b;
+  color: #3a2a05;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+#panel header .simflag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7a4f00;
+}
+.simstats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  margin-bottom: 7px;
+}
+.simstat {
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--c);
+  border-radius: 5px;
+  padding: 7px 8px;
+  background: color-mix(in srgb, var(--c) 8%, transparent);
+}
+.simstat b {
+  display: block;
+  font-family: var(--f-display);
+  font-size: 20px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--c);
+}
+.simstat span {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.25;
+  display: block;
+  margin-top: 2px;
+}
+.simlast {
+  border: 1px solid color-mix(in srgb, var(--bk) 50%, transparent);
+  border-left: 3px solid var(--bk);
+  border-radius: 5px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--bk) 8%, transparent);
+}
+.simlast > b {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--bk) 22%, transparent);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+.simdelta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.simdelta .dl,
+.simdelta .gn {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.simdelta .dl {
+  background: color-mix(in srgb, var(--fw) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fw) 45%, transparent);
+  color: var(--fw);
+}
+.simdelta .gn {
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent);
+  color: var(--ok);
+}
+.simlist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.simrow {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--fw);
+  border-radius: 5px;
+  padding: 6px 9px;
+  background: color-mix(in srgb, var(--bk) 5%, transparent);
+  font-size: 12.5px;
+  color: var(--text);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+}
+.simrow b {
+  font-family: var(--f-mono);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.simrow em {
+  font-style: normal;
+  color: var(--muted);
+  font-size: 11.5px;
+  flex-basis: 100%;
+}
+.simrow .arrow {
+  color: var(--muted);
+}
+.simnames {
+  margin: 0;
+  padding-left: 16px;
+  columns: 2;
+  column-gap: 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.simnames li {
+  break-inside: avoid;
+}
+.simbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.simbtns.end {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.simtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  margin-top: 4px;
+}
+.simtable th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--line);
+  padding: 2px 6px 3px 0;
+}
+.simtable td {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  padding: 3px 6px 3px 0;
+  vertical-align: top;
+}
+.simplan {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 7px;
+}
+.simplan h5 {
+  margin: 0 0 4px;
+  font-family: var(--f-display);
+  font-size: 12.5px;
+  letter-spacing: 0.03em;
+  color: var(--text);
+}
+.small {
+  font-size: 11.5px;
+}
+.sec.simdev {
+  border: 1px solid color-mix(in srgb, var(--bk) 50%, transparent);
+  border-radius: 6px;
+  padding: 9px 11px;
+  background: color-mix(in srgb, var(--bk) 8%, transparent);
+}
+.simdevlist {
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+.simdevlist b {
+  font-family: var(--f-mono);
+  color: var(--text);
+  background: color-mix(in srgb, var(--bk) 22%, transparent);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.sec.simdev .chip {
+  margin-right: 6px;
+}
+
+/* A device the console's change set reaches carries the same amber mark the map puts on its
+   sites: red is a state the simulation predicts, amber says it was made in the console. */
+.lb-dev[data-sim="1"],
+.lb-net[data-sim="1"] {
+  box-shadow: 0 0 0 2px #ffc857;
+}
+.lb-dev[data-sim="1"]::after,
+.lb-net[data-sim="1"]::after {
+  content: "sim";
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: #ffe9b8;
+  color: #7a5200;
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+/* the impact panel opens with what happened, in a sentence, before the numbers */
+.simlead {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid #c98a00;
+  background: #fff7e3;
+  border-radius: 0 4px 4px 0;
+  color: #3a2a05;
+  font-size: 12.5px;
+  line-height: 1.45;
 }

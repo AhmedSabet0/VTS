@@ -23,6 +23,17 @@ body:has(#panel.open) #incbar {
     display: none;
   }
 }
+/* narrow desktops: the card must stop short of the centred search box */
+@media (max-width: 1400px) {
+  #live {
+    max-width: 330px;
+  }
+}
+@media (max-width: 1100px) {
+  #live {
+    max-width: 290px;
+  }
+}
 .lv-top {
   display: flex;
   align-items: center;
@@ -48,6 +59,18 @@ body:has(#panel.open) #incbar {
   color: #fff;
   font-size: 11px;
   padding: 1px 6px;
+}
+#lvSrc {
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border: 1px solid #1e9e57;
+  color: #6ee7a8;
+  text-transform: lowercase;
+}
+#lvSrc.poll {
+  border-color: #b45309;
+  color: #fbbf24;
 }
 #lvAge {
   margin-left: auto;

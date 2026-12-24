@@ -3,6 +3,7 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
+      # the database keeps its first name, vtsmon, so an existing volume opens after the upgrade
       POSTGRES_DB: vtsmon
       POSTGRES_USER: vtsmon
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
@@ -18,7 +19,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.protected
-    image: vtsmon-protected:latest
+    image: nettwin-protected:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -26,6 +27,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://vtsmon:${DB_PASSWORD}@db:5432/vtsmon
+      MAP_CACHE_DIR: /data/maptiles
       TOPOLOGY_FILE: /app/topology/topology.json
     cap_add:
       - NET_RAW
@@ -36,6 +38,8 @@ services:
       - "162:1162/udp"
     volumes:
       - ./topology:/app/topology:ro
+      - maptiles:/data/maptiles     # satellite tiles, downloaded once
 
 volumes:
   pgdata:
+  maptiles:

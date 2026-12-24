@@ -3,34 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VTS Monitor · 3D</title>
+    <title>NetTwin map and topology</title>
     <link rel="icon" href="/static/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="/static/shell.css" />
     <link rel="stylesheet" href="assets/css/core/tokens.css" />
     <link rel="stylesheet" href="assets/css/layout/chrome.css" />
     <link rel="stylesheet" href="assets/css/components/inspector.css" />
     <link rel="stylesheet" href="assets/css/components/flows-and-failure.css" />
     <link rel="stylesheet" href="assets/css/core/responsive.css" />
     <link rel="stylesheet" href="assets/css/themes/light.css" />
-    <link rel="stylesheet" href="assets/css/themes/chart.css" />
     <link rel="stylesheet" href="assets/css/components/console.css" />
     <link rel="stylesheet" href="assets/css/components/live.css" />
+    <link rel="stylesheet" href="assets/css/themes/pro.css" />
     <link rel="stylesheet" href="assets/css/components/map.css" />
+    <link rel="stylesheet" href="assets/css/components/tracer.css" />
+    <link rel="stylesheet" href="assets/css/components/sim.css" />
   </head>
   <body>
     <div id="stage"></div>
-    <div id="neat" aria-hidden="true"></div>
     <div id="labels"></div>
     <div id="tip"></div>
-
-    <div id="brand">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <img src="/static/get-group-logo.svg" alt="GET Group" style="width:28px;height:34px;padding:2px;background:#fff;border-radius:5px;object-fit:contain;flex-shrink:0;" />
-        <div>
-          <h1>Suez Canal VTS <span>network chart</span></h1>
-          <p id="counts"></p>
-        </div>
-      </div>
-    </div>
 
     <div id="search" role="search">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -42,7 +34,7 @@
         type="search"
         autocomplete="off"
         spellcheck="false"
-        placeholder="Search a device, IP, VLAN or cable no."
+        placeholder="Device, IP, VLAN or cable"
         aria-label="Search devices"
       />
       <div id="results" class="glass"></div>
@@ -53,6 +45,7 @@
         <button type="button" data-mode="physical" aria-pressed="true">Physical</button>
         <button type="button" data-mode="logical" aria-pressed="false">Logical</button>
         <button type="button" data-mode="failure" aria-pressed="false">Failure test</button>
+        <button type="button" id="b2d" title="Flat schematic of every device">2D</button>
       </div>
       <div class="seg" role="group" aria-label="Explain">
         <button type="button" id="bFlows">Traffic flows</button>
@@ -60,7 +53,7 @@
     </div>
     <button id="menuBtn" class="glass" type="button">Sites</button>
     <nav id="rail" class="glass" aria-label="Sites">
-      <h2>Sites</h2>
+      <h2>Sites<p id="counts"></p></h2>
       <div id="sites"></div>
     </nav>
 
@@ -81,7 +74,7 @@
     </div>
     <button id="home" class="glass" type="button">Whole canal</button>
     <div id="hint"></div>
-    <div id="getCredit" style="position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:5;font-size:11px;letter-spacing:0.04em;color:rgba(185,205,230,0.75);pointer-events:none;">Created by GET Technical team</div>
+    <div id="getCredit" style="position:fixed;z-index:4;pointer-events:none">Created by GET Technical team</div>
 
     <aside id="panel" class="glass" aria-live="polite">
       <header id="phead"></header>
@@ -91,10 +84,15 @@
       <p>This page needs WebGL to draw the 3D network, and this browser has it turned off.</p>
     </div>
 
+    <script src="/static/shell.js"></script>
+    <script>
+      SHELL.mount();
+      SHELL.slot().append(document.getElementById("modes"), document.getElementById("search"));
+    </script>
     <script src="assets/vendor/three/three.min.js"></script>
     <script src="assets/vendor/three/OrbitControls.js"></script>
     <script src="data/network-data.js"></script>
-    <script src="data/geo-map.js"></script>
+    <script src="data/canal.js"></script>
     <script src="data/geo-sites.js"></script>
     <script src="assets/js/core/config.js"></script>
     <script src="assets/js/model/topology.js"></script>
@@ -109,11 +107,20 @@
     <script src="assets/js/features/views-and-flows.js"></script>
     <script src="assets/js/features/path-finder.js"></script>
     <script src="assets/js/features/failure-test.js"></script>
+    <script src="/static/sim-session.js"></script>
     <script src="assets/js/features/console-simulator.js"></script>
+    <script src="assets/js/sim/engine.js"></script>
+    <script src="assets/js/sim/model.js"></script>
+    <script src="assets/js/sim/icons.js"></script>
+    <script src="assets/js/sim/workspace.js"></script>
+    <script src="assets/js/sim/windows.js"></script>
+    <script src="assets/js/features/packet-tracer.js"></script>
     <script src="assets/js/ui/sites-and-search.js"></script>
     <script src="assets/js/ui/pointer.js"></script>
     <script src="assets/js/core/main.js"></script>
     <script src="assets/js/features/live.js"></script>
+    <script src="assets/js/map/tiles.js"></script>
+    <script src="assets/js/map/overlays.js"></script>
     <script src="assets/js/features/map-view.js"></script>
   </body>
 </html>

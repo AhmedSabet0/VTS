@@ -15,7 +15,7 @@ from . import config, topo
 from .logs import add_event
 from .state import STATE, now
 
-log = logging.getLogger("vtsmon.sdwan")
+log = logging.getLogger("nettwin.sdwan")
 
 
 def _colors(dev):

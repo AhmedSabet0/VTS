@@ -16,7 +16,7 @@ from pysnmp.hlapi.v3arch.asyncio import (
 from . import config, crypto, topo
 from .state import STATE, now
 
-log = logging.getLogger("vtsmon.poller")
+log = logging.getLogger("nettwin.poller")
 
 OID = {
     "sysDescr": "1.3.6.1.2.1.1.1.0",

@@ -17,17 +17,6 @@ route = function (soft) {
   if (ROUTE === "analysis") renderAnalysis(location.hash.split("/")[2]);
   else if (ROUTE === "logs") renderLogs();
 };
-(function addNav() {
-  const set = $('#nav a[data-r="settings"]');
-  set.insertAdjacentHTML("beforebegin", `<a href="#/analysis" data-r="analysis">Analysis <b id="nFind" class="cnt"></b></a><a href="#/logs" data-r="logs">Logs</a>`);
-})();
-const _summary0 = renderSummary;
-renderSummary = function () {
-  _summary0();
-  const n = (LIVE.findings || []).length;
-  $("#nFind").textContent = n || "";
-};
-
 /* ---------------- helpers ---------------- */
 const fmtClock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
 function mdLite(t) {
