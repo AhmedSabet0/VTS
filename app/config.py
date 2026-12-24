@@ -61,6 +61,20 @@ AUTO_SETUP = _bool("AUTO_SETUP", "1")
 SETUP_COMMUNITIES = [c.strip() for c in os.getenv("SETUP_COMMUNITIES", "").split(",") if c.strip()]
 SETUP_SNMP_PORT = int(os.getenv("SETUP_SNMP_PORT", "161"))
 
+# Map view (app/basemap.py). The browser gets every tile from this server; the server downloads
+# each one once and keeps it. MAP_ONLINE=0 never leaves the network and draws the built-in map.
+MAP_ONLINE = _bool("MAP_ONLINE", "1")
+MAP_PREFETCH = _bool("MAP_PREFETCH", "1")
+MAP_CACHE_DIR = os.getenv("MAP_CACHE_DIR", "").strip() or os.path.join(APP_DIR, "maptiles")
+MAP_BASE_FILE = os.getenv("MAP_BASE_FILE", "").strip() or os.path.join(BUNDLE_DIR, "web3d", "data", "basemap.mbtiles")
+MAP_SAT_URL = os.getenv("MAP_SAT_URL", "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg").strip()
+MAP_SAT_MAXZOOM = int(os.getenv("MAP_SAT_MAXZOOM", "14"))
+MAP_SAT_ATTRIBUTION = os.getenv("MAP_SAT_ATTRIBUTION", "").strip() or (
+    '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by '
+    '<a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> '
+    '(Contains modified Copernicus Sentinel data 2016 &amp; 2017)')
+MAP_DEM_URL = os.getenv("MAP_DEM_URL", "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png").strip()
+
 
 def _load_locked_remote_auth():
     path = os.path.join(BUNDLE_DIR, "remote_auth.json")

@@ -3,8 +3,9 @@
 نسخة حية (digital twin) من شبكة الـ VTS في قناة السويس: مراقبة، واختبار، ومحاكاة للـ packets، ورسمة 3D، كلهم على نفس الـ topology.
 
 - **بياخد من الأجهزة نفسها:** ping كل 30 ثانية، وSNMP كل دقيقة من كل راوتر وسويتش وفايروول. بيقرا حالة كل بورت والـ traffic والـ errors، والـ CPU والـ memory والـ uptime، وحالة أعضاء الـ stack، وحالة الـ HA في الـ FortiGate.
-- **رسمة 3D للقناة كلها (الصفحة الرئيسية):** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من **2D map**.
-- **Map (أول ما تفتح الـ 3D):** كل المواقع على خريطة 3D للقناة: الـ DCs والـ Control Center والمكاتب مباني، ومواقع الرادار برج رادار بيلف. لون القاعدة تحت كل موقع هو حالته live (أخضر كله شغال، برتقاني فيه host واقع، أحمر فيه جهاز واقع وبينبض). اضغط على أي موقع (البرج أو المبنى أو اسمه) والكاميرا تدخل جواه، ويفتحلك الـ physical topology بتاعه لوحده: الراوترات والفايروولات والسويتشات والـ hosts والكابلات، وباقي المواقع مستخبية. **Back to map** أو Escape بيرجعك على الخريطة في نفس المكان. الخريطة مرسومة من Natural Earth جوه الملفات، فبتشتغل من غير إنترنت.
+- **Topology:** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من زرار **2D**.
+- **Map (الصفحة الرئيسية):** كل المواقع على صورة قمر صناعي حقيقية للقناة، ومعاها ارتفاعات الأرض. من بعيد كل موقع marker لونه حالته live، والمواقع القريبة من بعض بتتجمع في marker واحد. ولما تقرّب بيبقى برج رادار أو مبنى بضل. اضغط على موقع تطير له ويفتحلك بياناته، و**Open site topology** بيدخلك جوه الأجهزة والكابلات. خطوط الـ MPLS والـ Private1 مرسومة بين المواقع وبتحمرّ لما تقع. فيه 3 أشكال: **Satellite** و**Terrain** و**Dark** (التفاصيل في الجزء 13).
+- **Overview:** حالة الشبكة كلها في شاشة واحدة: المواقع على خط القناة بالكيلو، والـ problems، والـ WAN links لكل موقع، وأبطأ الأجهزة وأكترها ضغط، وآخر الـ events.
 - **Packet simulator:** workspace كامل لاختبار أي connection، خطوة بخطوة من جهاز لجهاز (الجزء 11).
 - **الـ topology live:**
   - الجهاز اللي واقع بيتشطب على الرسمة بـ X أحمر، والـ links بتاعته بتبقى أحمر متقطّع.
@@ -187,7 +188,7 @@ python tools/3d/build_data.py <فولدر الـ port mapping> <IP_List.xlsx>
 
 ده بيكتب `web3d/data/network-data.js`. لو شغال بـ Docker، اعمل `docker compose up -d --build`.
 
-**أماكن المواقع على الـ Map:** في `web3d/data/geo-sites.js`، كل موقع له `lat` و `lon`. الرادارات متحطوطة بالتقريب من كيلو القناة بتاعها، والمكاتب في المدينة الصح بس مش في المبنى بالظبط. علشان تظبط أي موقع: افتحه على Google Maps، كليك يمين على البرج أو المبنى، انسخ الرقمين وحطهم في الملف، وخلّي `exact: true`. وبعدين `docker compose up -d --build`. الخريطة نفسها (`web3d/data/geo-map.js`) بتتعمل بـ `tools/3d/build_geo.py` ومش محتاج تلمسها.
+**أماكن المواقع على الـ Map:** الأماكن اللي جاية مع البرنامج تقريبية (في `web3d/data/geo-sites.js`). علشان تظبط أي موقع: افتحه على الخريطة وهو Admin، دوس **Set position**، اضغط على المبنى أو البرج في صورة القمر الصناعي، ودوس **Save position**. المكان بيتحفظ في الـ database وبيظهر لكل الناس، ومش محتاج build.
 
 ---
 
@@ -409,16 +410,35 @@ docker compose --profile ai up -d
 
 ---
 
+## 13. الخريطة
+
+- **الصور بتيجي منين:** Sentinel-2 cloudless بتاعة شركة EOX (ترخيص CC BY 4.0، دقة 10 متر). السيرفر هو اللي بينزّلها ويخزّنها، والمتصفح بيكلم السيرفر بتاعك بس.
+- **أول تشغيل:** السيرفر بينزّل حوالي 750 tile في الخلفية (القناة كلها، وزوم قريب حوالين كل موقع) في volume اسمه `maptiles`. بعدها الخريطة بتشتغل حتى لو النت قطع.
+- **سيرفر من غير إنترنت:** الخريطة المدمجة (**Terrain**) بتشتغل لوحدها. المياه والسواحل فيها حقيقية من بيانات NASA، بس الزراعة والمباني مرسومة بالتقريب. ولو عايز الصور الحقيقية هناك، انقل فولدر الـ `maptiles` من سيرفر عنده نت.
+- **مركب الـ Sample ships:** للشكل والمقياس بس، مش AIS حقيقي. بتقفلها من الـ Map legend.
+- **الارتفاعات** متكبّرة 2.4 مرة علشان الجبال تبان.
+
+| في الـ `.env` | معناه |
+|---|---|
+| `MAP_ONLINE=0` | السيرفر مايطلعش برا خالص، وتشتغل بالخريطة المدمجة |
+| `MAP_PREFETCH=0` | ينزّل اللي بتتفرج عليه بس |
+| `MAP_CACHE_DIR` | مكان تخزين الصور |
+| `MAP_SAT_URL` و`MAP_SAT_ATTRIBUTION` | مصدر صور تاني، بصيغة `{z}/{x}/{y}` |
+| `MAP_BASE_FILE` | ملف MBTiles بتاعك بدل الخريطة المدمجة |
+
+---
+
 ## الملفات
 
 ```
 app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
-                logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
-web/            الواجهة 2D والصفحات، ومعاها analysis.js (Analysis وLogs)
+                basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
+web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation. overview.js وanalysis.js
 web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor
+                assets/js/map/: أرضية الخريطة (tiles.js) والخطوط والمراكب (overlays.js)
                 assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)
 topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
-tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel
-tests/          engine.test.mjs وtest_api.py: الاختبارات. fake_agent.py: SNMP agent وهمي للتجربة
+tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة
+tests/          engine.test.mjs وtest_api.py وtest_map.py، ومن المتصفح test_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
 docs/           DEPLOY.md: التركيب والتحديث على السيرفر
 ```

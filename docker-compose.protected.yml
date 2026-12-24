@@ -27,6 +27,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://vtsmon:${DB_PASSWORD}@db:5432/vtsmon
+      MAP_CACHE_DIR: /data/maptiles
       TOPOLOGY_FILE: /app/topology/topology.json
     cap_add:
       - NET_RAW
@@ -37,6 +38,8 @@ services:
       - "162:1162/udp"
     volumes:
       - ./topology:/app/topology:ro
+      - maptiles:/data/maptiles     # satellite tiles, downloaded once
 
 volumes:
   pgdata:
+  maptiles:

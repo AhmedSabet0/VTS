@@ -1,20 +1,18 @@
-/* Map view: the network on a 3D map of the canal zone, radar towers at the radar sites */
+/* Map view: the network on a satellite map of the canal zone.
+   The ground is map/tiles.js, the lines and ships are map/overlays.js; this file places the sites,
+   their status, their links and the labels, and runs the view. */
 "use strict";
 
 const MAP = (() => {
-  const G = window.VTS_GEO,
-    GS = window.VTS_GEO_SITES || {},
+  if (!window.CANAL) return null;
+  const GS = window.VTS_GEO_SITES || {},
     PLACES = window.VTS_GEO_PLACES || [];
-  if (!G) return null;
-
-  const O = G.origin;
-  const proj = (lat, lon, y) =>
-    new THREE.Vector3((lon - O.lon) * O.kx, y || 0, -(lat - O.lat) * O.kz);
+  const proj = (lat, lon, y) => GEO.v3(lat, lon, y);
   const ST_COL = {
-    ok: 0x1e9e57,
-    warn: 0xe08a00,
-    bad: 0xd93025,
-    none: 0x8a96a3,
+    ok: 0x2fbf71,
+    warn: 0xf0a020,
+    bad: 0xe5383b,
+    none: 0x94a3b3,
   };
   const ST_TXT = {
     ok: "All devices up",
@@ -22,209 +20,39 @@ const MAP = (() => {
     bad: "A device is down",
     none: "No live data",
   };
-  // cartographic palette: quiet land, clear water, roads only as context
-  const COL = {
-    paper: 0xe9edf1,
-    sea: 0xa6cde2,
-    coast: 0x7fb0cd,
-    land: 0xf2f0ea,
-    landSide: 0xd8d2c2,
-    urban: 0xe3ded3,
-    river: 0x9cc8e0,
-    major: 0xe2b56a,
-    road: 0xd3cbbb,
-    rail: 0x9aa0a6,
-    canal: 0x8fc2df,
-    canalEdge: 0x5d9cc2,
-  };
-  const Y = {
-    sea: 0,
-    land: 0.12,
-    urban: 0.125,
-    lake: 0.13,
-    line: 0.14,
-    canal: 0.15,
-  };
+  const ST_RANK = { none: 0, ok: 1, warn: 2, bad: 3 };
+  const Y = { flat: 0.012 };
 
   const ms = new THREE.Scene();
-  ms.fog = new THREE.Fog(COL.paper, 320, 760);
-  ms.add(new THREE.HemisphereLight(0xffffff, 0xd9d4c8, 0.47));
-  const sunM = new THREE.DirectionalLight(0xffffff, 0.56);
-  sunM.position.set(40, 90, 30);
+  ms.background = new THREE.Color(0xc4d3dd);
+  ms.add(new THREE.HemisphereLight(0xffffff, 0xe6d9c0, 0.5));
+  const SUN_DIR = new THREE.Vector3(-52, 78, 44); // the Egyptian sun stands in the south
+  const sunM = new THREE.DirectionalLight(0xffffff, 0.68);
+  sunM.position.copy(SUN_DIR);
   sunM.castShadow = true;
   sunM.shadow.mapSize.set(2048, 2048);
   sunM.shadow.bias = -0.0005;
   ms.add(sunM, sunM.target);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.07);
-  fill.position.set(-80, 50, -60);
-  ms.add(fill);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  Ground.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-  /* ------------------------------------------------------------ base map */
-  const [[x0, z0], [x1, z1]] = G.bbox;
-  const paper = new THREE.Mesh(
-    new THREE.PlaneGeometry(4000, 4000),
-    new THREE.MeshBasicMaterial({ color: COL.paper }),
-  );
-  paper.rotation.x = -Math.PI / 2;
-  paper.position.y = -0.4;
-  ms.add(paper);
-  const sea = new THREE.Mesh(
-    new THREE.PlaneGeometry(x1 - x0, z1 - z0),
-    new THREE.MeshLambertMaterial({ color: COL.sea }),
-  );
-  sea.rotation.x = -Math.PI / 2;
-  sea.position.set((x0 + x1) / 2, Y.sea, (z0 + z1) / 2);
-  sea.receiveShadow = true;
-  ms.add(sea);
+  /* ------------------------------------------------------------ canal */
+  const LL = (a) => a.map(([lon, lat]) => GEO.v3(lat, lon, Y.flat));
+  const canalCurve = new THREE.CatmullRomCurve3(LL(window.CANAL.line), false, "centripetal");
+  const newCurve = new THREE.CatmullRomCurve3(LL(window.CANAL.newChannel), false, "centripetal");
+  const canalLine = new Ribbon(canalCurve.getSpacedPoints(420), { color: 0x8fe9ff, width: 1.5, casing: 1, opacity: 0, order: 1 });
+  const newLine = new Ribbon(newCurve.getSpacedPoints(90), { color: 0x8fe9ff, width: 1, casing: 1, opacity: 0, order: 1 });
+  ms.add(canalLine.mesh, newLine.mesh);
 
-  function shapeOf(p) {
-    const sh = new THREE.Shape(
-      p.outer.map(([x, z]) => new THREE.Vector2(x, -z)),
-    );
-    for (const h of p.holes || [])
-      sh.holes.push(
-        new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z))),
-      );
-    return sh;
-  }
-  function flat(shapes, color, y) {
-    const m = new THREE.Mesh(
-      new THREE.ShapeGeometry(shapes),
-      new THREE.MeshLambertMaterial({ color }),
-    );
-    m.rotation.x = -Math.PI / 2;
-    m.position.y = y;
-    m.receiveShadow = true;
-    ms.add(m);
-    return m;
-  }
-  function polyline(list, color, y, opts) {
-    const pos = [];
-    for (const l of list)
-      for (let i = 1; i < l.length; i++)
-        pos.push(l[i - 1][0], y, l[i - 1][1], l[i][0], y, l[i][1]);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    const mat =
-      opts && opts.dash
-        ? new THREE.LineDashedMaterial({
-            color,
-            dashSize: 0.8,
-            gapSize: 0.6,
-            transparent: true,
-            opacity: 0.8,
-          })
-        : new THREE.LineBasicMaterial({
-            color,
-            transparent: true,
-            opacity: (opts && opts.opacity) || 1,
-          });
-    const L = new THREE.LineSegments(g, mat);
-    if (opts && opts.dash) L.computeLineDistances();
-    ms.add(L);
-    return L;
-  }
-  const land = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(G.land.map(shapeOf), {
-      depth: Y.land,
-      bevelEnabled: false,
-    }),
-    [
-      new THREE.MeshLambertMaterial({ color: COL.land }),
-      new THREE.MeshLambertMaterial({ color: COL.landSide }),
-    ],
-  );
-  land.rotation.x = -Math.PI / 2;
-  land.receiveShadow = true;
-  ms.add(land);
-  polyline(
-    G.land.flatMap((p) => [p.outer, ...(p.holes || [])]),
-    COL.coast,
-    Y.land + 0.005,
-  );
-  flat(G.urban.map(shapeOf), COL.urban, Y.urban);
-  for (const L of G.lakes) {
-    flat(shapeOf(L), COL.sea, Y.lake);
-    polyline([L.outer], COL.coast, Y.lake + 0.004);
-  }
-  polyline(G.rivers, COL.river, Y.line);
-  polyline(G.roads.road, COL.road, Y.line);
-  polyline(G.roads.major, COL.major, Y.line + 0.002);
-  polyline(G.rail, COL.rail, Y.line + 0.003, { dash: true });
-
-  // the canal: a water ribbon with darker banks and a dashed shipping lane
-  const canalPts = G.canal.map(([x, z]) => new THREE.Vector3(x, Y.canal, z));
-  const canalCurve = new THREE.CatmullRomCurve3(canalPts, false, "centripetal");
-  (function ribbon() {
-    const n = 500,
-      half = 0.42,
-      pos = [],
-      idx = [],
-      bankL = [],
-      bankR = [];
-    for (let i = 0; i <= n; i++) {
-      const u = i / n,
-        p = canalCurve.getPointAt(u),
-        t = canalCurve.getTangentAt(u);
-      const l = Math.hypot(t.x, t.z) || 1,
-        nx = -t.z / l,
-        nz = t.x / l;
-      pos.push(
-        p.x + nx * half,
-        p.y,
-        p.z + nz * half,
-        p.x - nx * half,
-        p.y,
-        p.z - nz * half,
-      );
-      bankL.push([p.x + nx * half, p.z + nz * half]);
-      bankR.push([p.x - nx * half, p.z - nz * half]);
-      if (i) {
-        const a = 2 * i - 2;
-        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    ms.add(
-      new THREE.Mesh(
-        g,
-        new THREE.MeshBasicMaterial({
-          color: COL.canal,
-          side: THREE.DoubleSide,
-        }),
-      ),
-    );
-    polyline([bankL, bankR], COL.canalEdge, Y.canal + 0.004);
-  })();
-  // ships moving along the canal
+  // ships under way, for scale only: this is not AIS traffic
   const mships = [];
-  const hullGeo = new THREE.BoxGeometry(0.2, 0.12, 0.85);
-  const deckGeo = new THREE.BoxGeometry(0.16, 0.12, 0.22);
-  for (let i = 0; i < (CALM || REDUCED ? 0 : 12); i++) {
-    const m = new THREE.Group();
-    const hull = new THREE.Mesh(
-      hullGeo,
-      new THREE.MeshLambertMaterial({
-        color: [0x34495e, 0x7a2e2e, 0x2e4a7a][i % 3],
-      }),
-    );
-    const deck = new THREE.Mesh(
-      deckGeo,
-      new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    );
-    deck.position.set(0, 0.12, -0.28);
-    m.add(hull, deck);
-    m.userData = {
-      u: i / 12,
-      dir: i % 2 ? 1 : -1,
-      v: 0.0012 + (i % 3) * 0.00025,
-    };
-    ms.add(m);
+  const shipG = new THREE.Group();
+  ms.add(shipG);
+  for (let i = 0; i < (CALM ? 0 : 14); i++) {
+    const m = SHIP(i);
+    m.userData = { u: (i + 0.35) / 14, dir: i % 2 ? 1 : -1, v: 0.0007 + (i % 3) * 0.00012 };
+    shipG.add(m);
     mships.push(m);
   }
 
@@ -232,7 +60,7 @@ const MAP = (() => {
   const mlab = document.createElement("div");
   mlab.id = "mlabels";
   document.body.insertBefore(mlab, $("#tip"));
-  // leader lines: the label sits clear of the model and a hairline ties it back
+  // leader lines: the label sits clear of the marker and a hairline ties it back
   const lead = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   lead.id = "mlead";
   lead.setAttribute("aria-hidden", "true");
@@ -260,14 +88,10 @@ const MAP = (() => {
       mark: mark || null,
       seq: mLabels.length,
       line: null,
-      dot: null,
     };
     if (L.kind === "site") {
       L.line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      L.dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      L.dot.setAttribute("r", "1.8");
       lead.appendChild(L.line);
-      lead.appendChild(L.dot);
     }
     mLabels.push(L);
     return L;
@@ -282,16 +106,21 @@ const MAP = (() => {
             ? "ml-town ml-minor"
             : "ml-town",
       esc(p.name),
-      proj(p.lat, p.lon, 0.5),
+      proj(p.lat, p.lon, 0),
       p.water ? 1 : p.region ? 1 : p.minor ? 2 : 3,
       null,
       0,
       "place",
-    );
+    ).small = !!(p.small || p.minor);
+  for (const [km, lon, lat] of window.CANAL.km) {
+    const L = mLabel("ml-km", `<i></i>km ${km}`, proj(lat, lon, 0), 0.5, null, 0, "km");
+    L.km = km;
+  }
   const ICON = {
-    radar: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 15V7M5 15l3-8 3 8M2.5 5.2 13.5 3.8" /><circle cx="8" cy="4.5" r="1.1" /></svg>`,
-    dc: `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="1" /><path d="M5.5 5h5M5.5 8h5M5.5 11h5" /></svg>`,
-    office: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 14V6l5.5-3.5L13.5 6v8M6.5 14v-4h3v4" /></svg>`,
+    radar: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5V8M5.2 14.5 8 8l2.8 6.5M3 6.2 13 3.8" /><circle cx="8" cy="5" r="1.1" /></svg>`,
+    dc: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h10v4H3zM3 9h10v4H3zM5.3 5h.01M5.3 11h.01M8 5h3M8 11h3" /></svg>`,
+    cc: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3" /></svg>`,
+    office: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 13.5V3h6v10.5M9.5 7h3v6.5M5.5 5.5h2M5.5 8h2M5.5 10.5h2M2.5 13.5h11" /></svg>`,
   };
 
   /* ------------------------------------------------------------ site models */
@@ -329,7 +158,7 @@ const MAP = (() => {
     g.add(o);
     return o;
   }
-  function fence(g, w, d) {
+  function fence(g, w, d, ox, oz) {
     const pos = [],
       hw = w / 2,
       hd = d / 2,
@@ -359,7 +188,9 @@ const MAP = (() => {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.add(new THREE.LineSegments(geo, MT.fence));
+    const f = new THREE.LineSegments(geo, MT.fence);
+    f.position.set(ox || 0, 0, oz || 0);
+    g.add(f);
   }
   // a VTS radar site: lattice tower, platform with railing, turning unit,
   // slotted-waveguide antenna, equipment shelter and a fenced pad
@@ -369,8 +200,8 @@ const MAP = (() => {
       b0 = 0.72,
       b1 = 0.3,
       seg = 5;
-    box(g, 4.6, 0.1, 4.0, MT.concrete, 0.3, 0.05, 0);
-    fence(g, 4.6, 4.0);
+    box(g, 4.4, 0.06, 3.4, MT.concrete, 0.55, 0.03, 0.25);
+    fence(g, 4.4, 3.4, 0.55, 0.25);
     const at = (h, sx, sz) => {
       const b = b0 + (b1 - b0) * (h / H);
       return new THREE.Vector3(sx * b, h + 0.1, sz * b);
@@ -551,45 +382,42 @@ const MAP = (() => {
   // radar sweep on the ground: a fading trail behind the beam, 10 km radius
   const sweepTex = (() => {
     const cv = document.createElement("canvas");
-    cv.width = cv.height = 256;
+    cv.width = cv.height = 512;
     const c = cv.getContext("2d");
-    const gr = c.createConicGradient(Math.PI / 2, 128, 128);
-    gr.addColorStop(0, "rgba(15,124,138,0.42)");
-    gr.addColorStop(0.01, "rgba(15,124,138,0.2)");
-    gr.addColorStop(0.16, "rgba(15,124,138,0)");
-    gr.addColorStop(1, "rgba(15,124,138,0)");
+    const gr = c.createConicGradient(Math.PI / 2, 256, 256);
+    for (let i = 0; i <= 24; i++) gr.addColorStop((i / 24) * 0.3, `rgba(140,238,255,${(0.42 * Math.pow(1 - i / 24, 2.4)).toFixed(3)})`);
+    gr.addColorStop(1, "rgba(140,238,255,0)");
     c.fillStyle = gr;
     c.beginPath();
-    c.arc(128, 128, 127, 0, Math.PI * 2);
+    c.arc(256, 256, 255, 0, Math.PI * 2);
     c.fill();
+    // it thins out towards the edge of the range
+    const rd = c.createRadialGradient(256, 256, 20, 256, 256, 255);
+    rd.addColorStop(0, "rgba(0,0,0,1)");
+    rd.addColorStop(0.55, "rgba(0,0,0,0.75)");
+    rd.addColorStop(1, "rgba(0,0,0,0.05)");
+    c.globalCompositeOperation = "destination-in";
+    c.fillStyle = rd;
+    c.fillRect(0, 0, 512, 512);
     return new THREE.CanvasTexture(cv);
   })();
-  const sweepGeo = new THREE.CircleGeometry(10, 64);
-  const ringGeo = new THREE.RingGeometry(0.93, 1, 64);
-  const rangeGeo = new THREE.RingGeometry(9.94, 10, 128);
+  const sweepGeo = new THREE.CircleGeometry(10, 96);
   const rangeG = new THREE.Group();
   rangeG.visible = false;
   ms.add(rangeG);
+  const circle = (r, n) =>
+    Array.from({ length: n + 1 }, (_, i) => new THREE.Vector3(Math.cos((i / n) * 2 * Math.PI) * r, 0, Math.sin((i / n) * 2 * Math.PI) * r));
 
   const marks = {};
   const pickM = [];
   const isRadar = (k) => !!(GS[k] && GS[k].radar);
+  const kindOf = (k) => (isRadar(k) ? "radar" : /^DC-/.test(k) ? "dc" : /^CC-/.test(k) ? "cc" : "office");
   for (const k in GS) {
     const s = sites[k];
     if (!s) continue;
     const gs = GS[k];
-    const at = proj(gs.lat, gs.lon, Y.land);
-    const M = {
-      key: k,
-      s,
-      gs,
-      pos: at,
-      mapSite: true,
-      status: "none",
-      scale: 1,
-    };
+    const M = { key: k, s, gs, pos: proj(gs.lat, gs.lon, 0), home: { lat: gs.lat, lon: gs.lon }, mapSite: true, status: "none", scale: 1 };
     const grp = new THREE.Group();
-    grp.position.copy(at);
     const model = isRadar(k) ? radarModel(M) : buildingModel(M);
     if (s.ghost)
       model.traverse((o) => {
@@ -601,21 +429,6 @@ const MAP = (() => {
         o.castShadow = false;
       });
     grp.add(model);
-    // status ring on the ground
-    const ring = new THREE.Mesh(
-      ringGeo,
-      new THREE.MeshBasicMaterial({
-        color: ST_COL.none,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.12;
-    ring.scale.setScalar(M.foot + 0.35);
-    grp.add(ring);
     const hitM = new THREE.Mesh(
       new THREE.CylinderGeometry(M.foot, M.foot, M.top, 10),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -625,57 +438,86 @@ const MAP = (() => {
     grp.add(hitM);
     pickM.push(hitM);
     ms.add(grp);
-    Object.assign(M, { grp, ring, r: M.foot });
+    Object.assign(M, { grp, r: M.foot });
+    // status ring on the ground, a crisp line at any zoom
+    M.ring = new Ribbon(circle(M.foot + 0.45, 72), { color: ST_COL.none, width: 1.6, casing: 1, opacity: 0.95, order: 3 });
+    grp.add(M.ring.mesh);
     if (isRadar(k) && !s.ghost) {
       const sw = new THREE.Group();
-      sw.position.set(at.x, Y.canal + 0.02, at.z);
       const disc = new THREE.Mesh(
         sweepGeo,
-        new THREE.MeshBasicMaterial({
-          map: sweepTex,
-          transparent: true,
-          depthWrite: false,
-        }),
+        new THREE.MeshBasicMaterial({ map: sweepTex, transparent: true, depthWrite: false, depthTest: false }),
       );
       disc.rotation.x = -Math.PI / 2;
+      disc.renderOrder = 1;
       sw.add(disc);
       ms.add(sw);
       M.sweep = sw;
-      const line = new THREE.Mesh(
-        rangeGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0x0f7c8a,
-          transparent: true,
-          opacity: 0.35,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-      line.rotation.x = -Math.PI / 2;
-      line.position.set(at.x, Y.canal + 0.03, at.z);
-      rangeG.add(line);
+      M.disc = disc;
+      M.range = new Ribbon(circle(10, 120), { color: 0x9ff0ff, width: 0.8, opacity: 0.75, order: 1 });
+      rangeG.add(M.range.mesh);
     }
-    const kind = isRadar(k) ? "radar" : /^DC-/.test(k) ? "dc" : "office";
+    const kind = (M.kind = kindOf(k));
     M.label = mLabel(
       "ml-site ml-" + kind,
-      `<i class="st"></i>${ICON[kind]}<span>${esc(s.title)}</span>`,
-      new THREE.Vector3(at.x, at.y + M.top * 0.7, at.z),
-      kind === "dc" ? 9 : kind === "radar" ? 6 : 4,
-      () => select(s),
+      `<span>${esc(s.title)}</span><b hidden></b>`,
+      new THREE.Vector3(),
+      kind === "dc" ? 9 : kind === "cc" ? 7 : kind === "radar" ? 6 : 4,
+      () => pick(M),
       gs.bank === "E" ? 1 : -1,
       "site",
       M,
     );
-    M.label.el.title = s.title;
-    M.labelH = M.top * 0.7;
+    M.more = M.label.el.querySelector("b");
+    // the marker seen from afar, in place of the model
+    M.pin = document.createElement("button");
+    M.pin.type = "button";
+    M.pin.className = "mk mk-" + kind + (s.ghost ? " mk-ghost" : "");
+    M.pin.innerHTML = ICON[kind];
+    M.pin.style.display = "none";
+    M.pin.setAttribute("aria-label", s.title);
+    M.pin.addEventListener("click", () => pick(M));
+    M.pin.addEventListener("pointerenter", () => hover(M));
+    M.pin.addEventListener("pointerleave", () => hover(null));
+    mlab.appendChild(M.pin);
     marks[k] = M;
+    place(M, gs.lat, gs.lon);
   }
+  function place(M, lat, lon) {
+    M.gs.lat = lat;
+    M.gs.lon = lon;
+    M.pos = proj(lat, lon, 0);
+    M.pos.y = RELIEF.heightAt(M.pos.x, M.pos.z);
+    M.grp.position.copy(M.pos);
+    M.label.pos.copy(M.pos);
+    if (M.sweep) {
+      M.sweep.position.set(M.pos.x, M.pos.y + Y.flat, M.pos.z);
+      M.range.mesh.position.copy(M.sweep.position);
+    }
+  }
+  // positions set by an admin on this server win over the ones in data/geo-sites.js
+  function applyPositions(list) {
+    for (const k in marks) {
+      const M = marks[k],
+        p = (list || {})[k];
+      M.gs.exact = !!p || M.exact0;
+      place(M, p ? p.lat : M.home.lat, p ? p.lon : M.home.lon);
+    }
+    buildWan();
+  }
+  for (const k in marks) marks[k].exact0 = !!marks[k].gs.exact;
 
   /* ------------------------------------------------------------ WAN links */
   const wanG = new THREE.Group();
   ms.add(wanG);
-  const wanLines = [];
-  (function buildWan() {
+  let wanLines = [];
+  const WCOL = { mpls: 0xffb020, p1: 0xb98cff, mgmt: 0x4cc3f0, fw: 0xff6b5e };
+  function buildWan() {
+    for (const w of wanLines) {
+      wanG.remove(w.rib.mesh);
+      w.rib.dispose();
+    }
+    wanLines = [];
     const byKey = {};
     for (const L of links) {
       if (!L.inter || L.backup) continue;
@@ -687,33 +529,39 @@ const MAP = (() => {
         byKey[key].links.push(L);
         continue;
       }
-      const a = A.pos.clone(),
-        b = B.pos.clone();
-      a.y = b.y = 0.6;
+      // from the branch towards the data center, so the pulse runs the way the traffic goes
+      const up = /^DC-/.test(A.key) && !/^DC-/.test(B.key) ? [B, A] : [A, B];
+      const a = up[0].pos.clone(),
+        b = up[1].pos.clone();
       const dist = a.distanceTo(b);
-      const off = L.cls === "p1" ? 1 : L.cls === "mpls" ? -1 : 0;
-      const mid = a.clone().lerp(b, 0.5);
-      mid.y = 2 + dist * 0.14 + off * 1.2;
+      // the sites stand in one line along the canal: the two transports bow to either side of it
+      const off = L.cls === "p1" ? -1 : L.cls === "mpls" ? 1 : 0.35;
+      const dir = b.clone().sub(a).setY(0).normalize();
+      const nrm = new THREE.Vector3(-dir.z, 0, dir.x);
+      if (nrm.x < 0) nrm.negate();
+      const mid = a.clone().lerp(b, 0.5).addScaledVector(nrm, off * (1.5 + dist * 0.3));
+      mid.y += 0.6 + dist * 0.16;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-      const line = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(curve.getPoints(48)),
-        new THREE.LineBasicMaterial({
-          color: C[L.cls] || C.lan,
-          transparent: true,
-          opacity: 0.75,
-        }),
-      );
-      line.visible = false;
-      wanG.add(line);
-      byKey[key] = { key, line, links: [L], cls: L.cls, a: A.key, b: B.key };
+      const rib = new Ribbon(curve.getPoints(56), {
+        color: WCOL[L.cls] || 0xd5e2ee,
+        width: 1.5,
+        casing: 0.6,
+        opacity: 0,
+        flow: REDUCED ? 0 : 1,
+        order: 4,
+      });
+      wanG.add(rib.mesh);
+      byKey[key] = { key, rib, links: [L], cls: L.cls, a: A.key, b: B.key, now: 0, down: false };
       wanLines.push(byKey[key]);
     }
-  })();
-  function showWan() {
-    for (const w of wanLines)
-      w.line.visible =
-        state.wanOn ||
-        (state.openKey && (w.a === state.openKey || w.b === state.openKey));
+    paintWan();
+  }
+  function paintWan() {
+    for (const w of wanLines) {
+      w.down = !!LV.st && w.links.every((L) => linkDown(L));
+      w.rib.color = w.down ? ST_COL.bad : WCOL[w.cls] || 0xd5e2ee;
+      w.rib.flow = w.down || REDUCED ? 0 : 1;
+    }
   }
 
   /* ------------------------------------------------------------ status */
@@ -748,22 +596,21 @@ const MAP = (() => {
     if (s.devices.some((d) => sim.devices.has(d.name))) return true;
     return s.endpoints.some((e) => sim.hosts.has(e.name + "|" + (e.ip || "")));
   }
+  const railBtn = {};
+  document.querySelectorAll("#sites button").forEach((b) => (railBtn[b.dataset.site] = b));
   function refresh() {
+    for (const k in railBtn) railBtn[k].dataset.st = sites[k].ghost ? "none" : siteStatus(sites[k]);
     for (const k in marks) {
       const M = marks[k],
         st = siteStatus(M.s);
       M.status = st;
-      M.ring.material.color.setHex(ST_COL[st]);
+      M.ring.color = ST_COL[st];
       if (M.beacon) M.beacon.material.color.setHex(ST_COL[st]);
-      M.label.el.style.setProperty("--st", css(ST_COL[st]));
       M.label.el.dataset.st = st;
       if (siteSim(M.s)) M.label.el.dataset.sim = "1";
       else delete M.label.el.dataset.sim;
     }
-    for (const w of wanLines) {
-      const down = LV.st && w.links.every((L) => linkDown(L));
-      w.line.material.color.setHex(down ? ST_COL.bad : C[w.cls] || C.lan);
-    }
+    paintWan();
     if (state.active && state.openKey && panel.classList.contains("open")) {
       const top = pbody.scrollTop;
       renderSiteMap(sites[state.openKey]);
@@ -862,8 +709,10 @@ const MAP = (() => {
     phead.insertAdjacentHTML(
       "beforeend",
       `<div class="mstat" style="--st:${css(ST_COL[M.status])}"><i></i>${esc(ST_TXT[M.status])}</div>
-       ${gs.exact ? "" : `<p class="mnote">Position is approximate. Correct it in data/geo-sites.js.</p>`}
-       <div class="mact"><button type="button" data-mnet="${esc(s.key)}">Show in the 3D network</button><a href="https://www.google.com/maps?q=${gs.lat},${gs.lon}" target="_blank" rel="noopener">Open in Google Maps</a></div>`,
+       ${gs.exact ? "" : `<p class="mnote">This position is approximate${LV.me && LV.me.role === "admin" ? ". Set the exact spot on the map." : "."}</p>`}
+       <div class="mact"><button type="button" class="go" data-min="${esc(s.key)}">Open site topology</button>${
+         LV.me && LV.me.role === "admin" ? `<button type="button" data-mpos="${esc(s.key)}">Set position</button>` : ""
+       }<a href="https://www.google.com/maps?q=${gs.lat},${gs.lon}" target="_blank" rel="noopener">Google Maps</a></div>`,
     );
     const byKind = {};
     for (const d of s.devices)
@@ -910,33 +759,57 @@ const MAP = (() => {
   }
 
   /* ------------------------------------------------------------ view state */
+  const store = {
+    get(k, d) {
+      try {
+        return localStorage.getItem("nettwin.map." + k) || d;
+      } catch (e) {
+        return d;
+      }
+    },
+    set(k, v) {
+      try {
+        localStorage.setItem("nettwin.map." + k, v);
+      } catch (e) {
+        /* private window: the choice lasts until the page closes */
+      }
+    },
+  };
   const state = {
     active: false,
     openKey: null,
+    hoverKey: null,
     net: null,
     cam: null,
+    info: null,
+    style: "terrain",
     rangeOn: false,
-    wanOn: false,
+    wanOn: store.get("links", "1") === "1",
+    shipsOn: store.get("ships", "1") === "1",
+    edit: null,
   };
-  // the whole canal, Port Said at the top, seen from the south-west
-  const HOMEM = {
-    pos: new THREE.Vector3(-58, 205, 205),
-    tgt: new THREE.Vector3(6, 0, 4),
-  };
-  const sel = new THREE.Mesh(
-    new THREE.RingGeometry(0.97, 1.08, 64),
-    new THREE.MeshBasicMaterial({
-      color: 0x1b2733,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  sel.rotation.x = -Math.PI / 2;
-  sel.visible = false;
-  ms.add(sel);
+  let ground = null;
 
+  // north up, the whole canal between Port Said and Suez filling the height of the window
+  const BAR = 54;
+  function homeView() {
+    const h = Math.max(320, innerHeight - BAR - 60);
+    const dist = Math.min(330, ((176 / 0.849) * innerHeight) / h);
+    const tgt = new THREE.Vector3(9, 0, -4); // a little north, so the top bar covers sea
+    return { pos: tgt.clone().add(new THREE.Vector3(0, 0.9, 0.436).multiplyScalar(dist)), tgt };
+  }
+  function siteView3(M, k) {
+    const dist = (k || 1) * (M.kind === "dc" || M.kind === "cc" ? 9 : 8);
+    const tgt = new THREE.Vector3(M.pos.x, M.pos.y + 0.02 * dist, M.pos.z);
+    return { pos: tgt.clone().add(new THREE.Vector3(0.18, 0.66, 0.73).normalize().multiplyScalar(dist)), tgt };
+  }
+
+  const sel = new Ribbon(circle(1, 90), { color: 0xffffff, width: 1.4, casing: 1.2, opacity: 0, order: 3 });
+  ms.add(sel.mesh);
+
+  function mark(s) {
+    document.querySelectorAll("#sites button").forEach((b) => b.classList.toggle("on", !!s && b.dataset.site === s.key));
+  }
   function openSite(s, opts) {
     const M = marks[s.key];
     if (!M) return false;
@@ -946,39 +819,45 @@ const MAP = (() => {
     $("#hint").style.opacity = 0;
     $("#results").style.display = "none";
     $("#rail").classList.remove("open");
-    document
-      .querySelectorAll("#sites button")
-      .forEach((b) => b.classList.toggle("on", b.dataset.site === s.key));
+    mark(s);
     renderSiteMap(s);
     pbody.scrollTop = 0;
-    sel.visible = true;
-    sel.position.set(M.pos.x, Y.canal + 0.05, M.pos.z);
-    showWan();
     if (!(opts && opts.stay)) {
-      const t = new THREE.Vector3(M.pos.x, 0.8, M.pos.z),
-        dist = /^DC-|^CC-/.test(s.key) ? 14 : 11;
-      startTween(
-        t
-          .clone()
-          .add(
-            new THREE.Vector3(0.5, 0.5, 0.7).normalize().multiplyScalar(dist),
-          ),
-        t,
-        1300,
-      );
+      const v = siteView3(M);
+      startTween(v.pos, v.tgt, 1700);
     }
     return true;
+  }
+  // a click on a marker: a group opens up first, a single site is flown to
+  function pick(M) {
+    if (state.edit) return;
+    if (M.group && M.group.length > 1 && state.openKey !== M.key) {
+      let r = 1;
+      const c = new THREE.Vector3();
+      M.group.forEach((q) => c.add(q.pos));
+      c.multiplyScalar(1 / M.group.length);
+      M.group.forEach((q) => (r = Math.max(r, q.pos.distanceTo(c))));
+      const d = Math.max(16, r * 4.2);
+      startTween(c.clone().add(new THREE.Vector3(0, 0.86, 0.5).normalize().multiplyScalar(d)), c, 1300);
+      return;
+    }
+    if (state.openKey === M.key && panel.classList.contains("open") && !M.pinned) return enterFromMap(M.s);
+    openSite(M.s);
+  }
+  let enterFromMap = () => {};
+  function hover(M) {
+    state.hoverKey = M ? M.key : null;
   }
   // fly the camera into a site's tower or building, for the hand-over to the site view
   function dive(s, dur) {
     const M = marks[s.key];
     if (!M) return false;
     closeSite();
-    const t = new THREE.Vector3(M.pos.x, M.top * M.scale * 0.35, M.pos.z);
+    const t = new THREE.Vector3(M.pos.x, M.pos.y + M.top * M.scale * 0.35, M.pos.z);
     const dir = camera.position.clone().sub(controls.target);
     dir.y = Math.max(dir.y, dir.length() * 0.6);
     dir.normalize();
-    startTween(t.clone().add(dir.multiplyScalar(0.9)), t, dur);
+    startTween(t.clone().add(dir.multiplyScalar(1.1)), t, dur);
     return true;
   }
   // back on the map: pull out from a site and mark it
@@ -986,29 +865,19 @@ const MAP = (() => {
     const M = marks[s.key];
     if (!M) return;
     state.openKey = s.key;
-    sel.visible = true;
-    sel.position.set(M.pos.x, Y.canal + 0.05, M.pos.z);
-    showWan();
-    const t = new THREE.Vector3(M.pos.x, 0.8, M.pos.z);
-    startTween(
-      t
-        .clone()
-        .add(new THREE.Vector3(0.5, 0.55, 0.7).normalize().multiplyScalar(22)),
-      t,
-      1300,
-    );
+    mark(s);
+    const v = siteView3(M, 1.6);
+    startTween(v.pos, v.tgt, 1300);
   }
   function closeSite() {
     state.openKey = null;
-    sel.visible = false;
-    showWan();
+    mark(null);
   }
 
-  // legend, hint and toggles for this view
-  MODE_TXT.map =
-    "<b>Map.</b> Every site where it is on the canal. Click a radar or a building to zoom inside it and see its physical topology.";
+  /* ------------------------------------------------------------ controls of this view */
+  MODE_TXT.map = "Click a site to fly to it. Drag to move, right-drag to tilt and turn, scroll to zoom.";
   LEG.map = [
-    "Site status",
+    "Map legend",
     [
       [css(ST_COL.ok), ST_TXT.ok],
       [css(ST_COL.warn), ST_TXT.warn],
@@ -1017,16 +886,28 @@ const MAP = (() => {
     ],
   ];
   const seg = document.querySelector('#modes .seg[aria-label="View"]');
-  seg.insertAdjacentHTML(
-    "afterbegin",
-    `<button type="button" data-mode="map" aria-pressed="false">Map</button>`,
-  );
-  seg
-    .querySelector('[data-mode="map"]')
-    .addEventListener("click", () => setMode("map"));
+  seg.insertAdjacentHTML("afterbegin", `<button type="button" data-mode="map" aria-pressed="false">Map</button>`);
+  seg.querySelector('[data-mode="map"]').addEventListener("click", () => setMode("map"));
   $(".dock .tg").insertAdjacentHTML(
     "beforeend",
-    `<button class="chip mapOnly" id="tWan" type="button" aria-pressed="false">WAN links</button><button class="chip mapOnly" id="tRange" type="button" aria-pressed="false">10 km rings</button>`,
+    `<button class="chip mapOnly" id="tWan" type="button" aria-pressed="${state.wanOn}">WAN links</button><button class="chip mapOnly" id="tRange" type="button" aria-pressed="false">10 km rings</button><button class="chip mapOnly" id="tShips" type="button" aria-pressed="${state.shipsOn}" title="Drawn for scale. This is not live AIS traffic.">Sample ships</button>`,
+  );
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div id="mapUi" class="mapOnly">
+      <div id="mapStyle" class="seg" role="group" aria-label="Map style">
+        <button type="button" data-style="sat" aria-pressed="false">Satellite</button>
+        <button type="button" data-style="terrain" aria-pressed="false">Terrain</button>
+        <button type="button" data-style="dark" aria-pressed="false">Dark</button>
+      </div>
+      <div id="mapNav">
+        <button type="button" id="mNorth" aria-label="Turn the map north up" title="North up"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="n" d="M16 4l5 12H11z"/><path class="s" d="M16 28l5-12H11z"/></svg></button>
+        <button type="button" id="mIn" aria-label="Zoom in">+</button>
+        <button type="button" id="mOut" aria-label="Zoom out">&minus;</button>
+      </div>
+      <div id="mapFoot"><span id="mPos"></span><span id="mScale"><i></i><b></b></span><span id="mCred"></span></div>
+    </div>
+    <div id="posBar" hidden><span id="posTxt"></span><button type="button" id="posSave" class="go">Save position</button><button type="button" id="posReset">Use default</button><button type="button" id="posCancel">Cancel</button></div>`,
   );
   $("#tRange").addEventListener("click", (ev) => {
     state.rangeOn = !state.rangeOn;
@@ -1035,9 +916,166 @@ const MAP = (() => {
   });
   $("#tWan").addEventListener("click", (ev) => {
     state.wanOn = !state.wanOn;
-    showWan();
+    store.set("links", state.wanOn ? "1" : "0");
     ev.currentTarget.setAttribute("aria-pressed", state.wanOn);
   });
+  $("#tShips").addEventListener("click", (ev) => {
+    state.shipsOn = !state.shipsOn;
+    store.set("ships", state.shipsOn ? "1" : "0");
+    ev.currentTarget.setAttribute("aria-pressed", state.shipsOn);
+  });
+  const HAZE = { sat: 0xc9d6de, terrain: 0xc9d6de, dark: 0x0b1622 };
+  function setStyle(name, keep) {
+    const I = state.info;
+    if (!ground || !I) return;
+    if (name === "sat" && !I.sat.available) name = "terrain";
+    state.style = name;
+    if (keep) store.set("style", name);
+    const layer = name === "terrain" ? "base" : I.sat.available ? "sat" : "base";
+    if (ground.layer !== layer) ground.setLayer(layer);
+    ground.uni.uDark.value = name === "dark" ? 1 : 0;
+    ground.uni.uHaze.value.setHex(HAZE[name]);
+    ms.background.setHex(HAZE[name]);
+    document.body.dataset.map = name;
+    document
+      .querySelectorAll("#mapStyle [data-style]")
+      .forEach((b) => b.setAttribute("aria-pressed", b.dataset.style === name));
+    const credit = [layer === "sat" ? I.sat.attribution : I.base.attribution];
+    if (RELIEF.ready) credit.push(`Heights ×${RELIEF.EXAG}: ${esc(I.dem.attribution)}`);
+    $("#mCred").innerHTML = credit.filter(Boolean).join(" · ");
+  }
+  $("#mapStyle").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-style]");
+    if (!b) return;
+    if (b.dataset.style === "sat" && !state.info.sat.available) {
+      // maybe the server's internet came back since the page opened
+      b.textContent = "Checking…";
+      try {
+        await fetchInfo();
+      } catch (e) {
+        /* reported just below */
+      }
+      b.textContent = "Satellite";
+      if (!state.info.sat.available)
+        return say("The server could not reach the satellite photos. The built-in map works without internet.");
+    }
+    setStyle(b.dataset.style, true);
+  });
+  const note = document.createElement("div");
+  note.id = "mapNote";
+  note.setAttribute("role", "status");
+  document.body.appendChild(note);
+  function say(t) {
+    note.textContent = t;
+    note.classList.add("on");
+    clearTimeout(say.t);
+    say.t = setTimeout(() => note.classList.remove("on"), 5200);
+  }
+  async function fetchInfo() {
+    state.info = await api("/api/map/info");
+    if (ground) ground.info = state.info;
+    return state.info;
+  }
+  (async () => {
+    try {
+      await fetchInfo();
+    } catch (e) {
+      say("The map could not be loaded: " + e.message);
+      return;
+    }
+    ground = new Ground(ms, state.info);
+    applyPositions(state.info.sites);
+    setStyle(store.get("style", "sat"));
+    if (await RELIEF.load(state.info)) {
+      ground.rebuild();
+      applyPositions(state.info.sites);
+      setStyle(state.style);
+    }
+  })();
+
+  /* ------------------------------------------------------------ camera: moves like a map */
+  const sph = new THREE.Spherical();
+  const wheel = { k: 1, at: null };
+  function zoomBy(f, ndc) {
+    wheel.k = Math.max(0.05, Math.min(20, wheel.k * f));
+    wheel.at = ndc || null;
+  }
+  cvs.addEventListener(
+    "wheel",
+    (ev) => {
+      if (!state.active) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      tween = null;
+      const r = cvs.getBoundingClientRect();
+      const px = ev.deltaMode ? ev.deltaY * 30 : ev.deltaY;
+      zoomBy(
+        Math.exp(Math.max(-240, Math.min(240, px)) * 0.0017),
+        new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1),
+      );
+    },
+    { capture: true, passive: false },
+  );
+  $("#mIn").addEventListener("click", () => zoomBy(0.55));
+  $("#mOut").addEventListener("click", () => zoomBy(1.8));
+  $("#mNorth").addEventListener("click", () => {
+    const d = camera.position.clone().sub(controls.target),
+      flat = Math.hypot(d.x, d.z);
+    startTween(controls.target.clone().add(new THREE.Vector3(0, d.y, Math.max(flat, d.length() * 0.12))), controls.target.clone(), 700);
+  });
+  function stepZoom(dt) {
+    if (Math.abs(Math.log(wheel.k)) < 0.002) {
+      wheel.k = 1;
+      return;
+    }
+    const part = REDUCED ? 1 : 1 - Math.exp(-dt * 11);
+    let f = Math.pow(wheel.k, part);
+    wheel.k /= f;
+    const d = camera.position.distanceTo(controls.target);
+    f = Math.max(controls.minDistance / d, Math.min(controls.maxDistance / d, f));
+    // hold the ground under the cursor still
+    const anchor = wheel.at && ground ? ground.at(wheel.at, camera) : null;
+    const a = anchor && anchor.distanceTo(camera.position) < d * 6 ? anchor : controls.target;
+    const off = camera.position.clone().sub(controls.target);
+    controls.target.lerp(new THREE.Vector3(a.x, 0, a.z), 1 - f);
+    camera.position.copy(controls.target).add(off.multiplyScalar(f));
+  }
+  const saved = {};
+  function mapControls(on) {
+    if (on) {
+      Object.assign(saved, {
+        L: controls.mouseButtons.LEFT,
+        R: controls.mouseButtons.RIGHT,
+        t1: controls.touches.ONE,
+        t2: controls.touches.TWO,
+        sp: controls.screenSpacePanning,
+        pol: controls.maxPolarAngle,
+        min: controls.minDistance,
+        max: controls.maxDistance,
+        near: camera.near,
+      });
+      controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+      controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+      controls.touches.ONE = THREE.TOUCH.PAN;
+      controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+      controls.screenSpacePanning = false;
+      controls.maxPolarAngle = Math.PI * 0.42;
+      controls.minDistance = 1.6;
+      controls.maxDistance = 330;
+      camera.near = 0.15;
+    } else {
+      controls.mouseButtons.LEFT = saved.L;
+      controls.mouseButtons.RIGHT = saved.R;
+      controls.touches.ONE = saved.t1;
+      controls.touches.TWO = saved.t2;
+      controls.screenSpacePanning = saved.sp;
+      controls.maxPolarAngle = saved.pol;
+      controls.minDistance = saved.min;
+      controls.maxDistance = saved.max;
+      camera.near = saved.near;
+    }
+    camera.updateProjectionMatrix();
+  }
 
   function enter() {
     if (state.active) return;
@@ -1056,34 +1094,36 @@ const MAP = (() => {
       .querySelectorAll("[data-mode]")
       .forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === "map"));
     controls.autoRotate = false;
-    controls.minDistance = 3;
+    mapControls(true);
     $("#tSpin").setAttribute("aria-pressed", "false");
     $("#hint").innerHTML = MODE_TXT.map;
     $("#hint").style.opacity = 1;
     $("#legT").textContent = LEG.map[0];
-    $("#leg").innerHTML = LEG.map[1]
-      .map(([c, t]) => `<li class="dot" style="--c:${c}"><i></i>${esc(t)}</li>`)
-      .join("");
-    $("#home").textContent = "Whole map";
+    $("#leg").innerHTML =
+      LEG.map[1].map(([c, t]) => `<li class="dot" style="--c:${c}"><i></i>${esc(t)}</li>`).join("") +
+      `<li style="--c:${css(WCOL.mpls)}"><i></i>MPLS</li><li style="--c:${css(WCOL.p1)}"><i></i>Private1</li>`;
+    $("#home").textContent = "Whole canal";
+    const H = homeView();
     if (state.cam) {
       camera.position.copy(state.cam.pos);
       controls.target.copy(state.cam.tgt);
     } else {
-      camera.position.set(HOMEM.pos.x - 40, 320, HOMEM.pos.z + 140);
-      controls.target.copy(HOMEM.tgt);
-      startTween(HOMEM.pos, HOMEM.tgt, 1800);
+      camera.position.copy(H.pos).multiplyScalar(1.45);
+      controls.target.copy(H.tgt);
+      startTween(H.pos, H.tgt, 1800);
     }
     refresh();
   }
   function leave() {
     if (!state.active) return;
+    endEdit();
     state.cam = { pos: camera.position.clone(), tgt: controls.target.clone() };
     state.active = false;
     closeSite();
     tween = null;
-    controls.minDistance = 6;
+    wheel.k = 1;
+    mapControls(false);
     document.body.classList.remove("is-map");
-    $("#home").textContent = "Whole canal";
     for (const L of mLabels) {
       L.el.style.display = "none";
       L.vis = false;
@@ -1098,113 +1138,317 @@ const MAP = (() => {
     labelsDirty = true;
   }
 
+  /* ------------------------------------------------------------ putting a site where it really is */
+  function startEdit(key) {
+    const M = marks[key];
+    if (!M) return;
+    state.edit = { M, lat: M.gs.lat, lon: M.gs.lon, from: { lat: M.gs.lat, lon: M.gs.lon }, moved: false };
+    panel.classList.remove("open");
+    document.body.classList.add("is-placing");
+    $("#posBar").hidden = false;
+    $("#posSave").disabled = true;
+    editText();
+    const v = siteView3(M, 0.8);
+    v.pos.copy(v.tgt).add(new THREE.Vector3(0, 0.95, 0.3).normalize().multiplyScalar(6));
+    startTween(v.pos, v.tgt, 900);
+  }
+  function editText() {
+    const e = state.edit;
+    $("#posTxt").innerHTML = e.moved
+      ? `<b>${esc(e.M.s.title)}</b> ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`
+      : `Click the exact spot of <b>${esc(e.M.s.title)}</b> on the map`;
+  }
+  function endEdit(saved_) {
+    const e = state.edit;
+    if (!e) return;
+    if (!saved_) place(e.M, e.from.lat, e.from.lon);
+    state.edit = null;
+    document.body.classList.remove("is-placing");
+    $("#posBar").hidden = true;
+    buildWan();
+  }
+  let press = null;
+  cvs.addEventListener("pointerdown", (ev) => (press = [ev.clientX, ev.clientY, ev.button]));
+  cvs.addEventListener("pointerup", (ev) => {
+    const p = press;
+    press = null;
+    if (!state.active || !state.edit || !p || p[2] !== 0 || Math.hypot(ev.clientX - p[0], ev.clientY - p[1]) > 6) return;
+    const r = cvs.getBoundingClientRect();
+    const g = ground && ground.at(
+      new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1),
+      camera,
+    );
+    if (!g) return;
+    const e = state.edit;
+    e.lat = GEO.latAt(g.z);
+    e.lon = GEO.lonAt(g.x);
+    e.moved = true;
+    place(e.M, e.lat, e.lon);
+    $("#posSave").disabled = false;
+    editText();
+  });
+  $("#posCancel").addEventListener("click", () => endEdit());
+  async function savePos(del) {
+    const e = state.edit;
+    if (!e) return;
+    try {
+      const r = await api("/api/map/sites/" + encodeURIComponent(e.M.key), del ? { method: "DELETE" } : { method: "PUT", body: { lat: e.lat, lon: e.lon } });
+      state.info.sites = r.sites;
+      endEdit(true);
+      applyPositions(r.sites);
+      openSite(e.M.s, { stay: true });
+      say(del ? "The default position is back." : "Position saved for everyone on this server.");
+    } catch (err) {
+      say("The position was not saved: " + err.message);
+    }
+  }
+  $("#posSave").addEventListener("click", () => savePos(false));
+  $("#posReset").addEventListener("click", () => savePos(true));
+
+  /* ------------------------------------------------------------ read-outs */
+  let curAt = 0;
+  cvs.addEventListener("pointermove", (ev) => {
+    if (!state.active || !ground || performance.now() - curAt < 60) return;
+    curAt = performance.now();
+    const r = cvs.getBoundingClientRect();
+    const g = ground.at(
+      new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1),
+      camera,
+    );
+    const lat = g && GEO.latAt(g.z),
+      lon = g && GEO.lonAt(g.x);
+    $("#mPos").textContent =
+      g && lat > 25 && lat < 35.5 && lon > 26.5 && lon < 38.5
+        ? `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? "S" : "N"}  ${lon.toFixed(4)}° E`
+        : "";
+  });
+  function readouts() {
+    // a round number of kilometres that fits in about 110 px at the middle of the view
+    const d = camera.position.distanceTo(controls.target);
+    const kmpp = (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / innerHeight;
+    let km = 0.05;
+    for (const c of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]) if (c / kmpp <= 120) km = c;
+    const el = $("#mScale");
+    el.firstChild.style.width = Math.round(km / kmpp) + "px";
+    el.lastChild.textContent = km < 1 ? km * 1000 + " m" : km + " km";
+    const az = controls.getAzimuthalAngle();
+    $("#mNorth svg").style.transform = `rotate(${az}rad)`;
+  }
+
   /* ------------------------------------------------------------ frame */
   const pv = new THREE.Vector3();
-  let acc = 0;
+  const PIN_AT = 24; // km from the camera: beyond this a site is a marker, closer it is a model
+  let acc = 0,
+    slow = 0;
   function tick(dt) {
+    stepZoom(dt);
+    // stay over the mapped area
+    const T = controls.target,
+      cx = Math.max(-330, Math.min(330, T.x)) - T.x,
+      cz = Math.max(-330, Math.min(330, T.z)) - T.z;
+    if (cx || cz) {
+      T.x += cx;
+      T.z += cz;
+      camera.position.x += cx;
+      camera.position.z += cz;
+    }
+    // and above the hills
+    const floor = RELIEF.heightAt(camera.position.x, camera.position.z) + 0.35;
+    if (camera.position.y < floor) camera.position.y = floor;
+    camera.updateMatrixWorld();
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+
     const far = camera.position.distanceTo(controls.target);
-    if (!REDUCED && !CALM) {
-      for (const k in marks) {
-        const M = marks[k];
-        if (M.head && !M.s.ghost) {
-          M.head.rotation.y += dt * 2.1;
-          M.sweep.rotation.y = M.head.rotation.y;
-        }
-      }
+    Ribbon.time.value += dt;
+    renderer.getSize(Ribbon.res.value);
+    if (ground) {
+      ground.uni.uDetail.value = Math.max(0, Math.min(1, (13 - far) / 9));
+      ground.update(camera, dt);
+    }
+    const fade = (a, b) => Math.max(0, Math.min(1, (far - a) / (b - a)));
+
+    canalLine.opacity = 0.85 * fade(38, 95);
+    newLine.opacity = 0.6 * fade(38, 95);
+    shipG.visible = state.shipsOn && far < 62;
+    if (shipG.visible) {
+      const k = Math.max(1, Math.min(2.6, far / 15));
       for (const m of mships) {
         const d = m.userData;
-        d.u = (d.u + d.dir * d.v * dt * 8 + 1) % 1;
+        if (!REDUCED) d.u = (d.u + d.dir * d.v * dt * 1.4 + 1) % 1;
         const p = canalCurve.getPointAt(d.u),
           t = canalCurve.getTangentAt(d.u);
-        m.position.set(
-          p.x + (d.dir > 0 ? 0.18 : -0.18) * t.z,
-          Y.canal + 0.06,
-          p.z - (d.dir > 0 ? 0.18 : -0.18) * t.x,
-        );
-        m.lookAt(p.x + t.x * d.dir, Y.canal + 0.06, p.z + t.z * d.dir);
+        m.position.set(p.x, Y.flat, p.z);
+        m.lookAt(p.x + t.x * d.dir, Y.flat, p.z + t.z * d.dir);
+        m.scale.setScalar(k);
       }
     }
-    // models keep a readable size: near-true scale up close, enlarged from afar
+
+    // models keep a readable size; the shadow box follows the view
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 240);
+    const sweepA = (1 - fade(48, 90)) * (0.35 + 0.65 * fade(6, 18));
     for (const k in marks) {
       const M = marks[k];
-      const s = Math.min(
-        1.25,
-        Math.max(0.16, camera.position.distanceTo(M.pos) / 95),
-      );
-      if (Math.abs(s - M.scale) > 0.004) {
-        M.scale = s;
-        M.grp.scale.setScalar(s);
-        M.label.pos.y = M.pos.y + M.labelH * s;
+      const d = camera.position.distanceTo(M.pos);
+      M.pinned = d > PIN_AT;
+      const s = Math.min(0.62, Math.max(0.045, d / 74));
+      M.scale = s;
+      M.grp.visible = !M.pinned;
+      M.grp.scale.setScalar(s);
+      M.label.pos.y = M.pos.y;
+      if (M.beacon) M.beacon.visible = M.status !== "bad" || pulse > 0.3;
+      M.ring.opacity = M.pinned ? 0 : M.status === "bad" ? 0.35 + 0.65 * pulse : 0.9;
+      if (M.sweep) {
+        if (!REDUCED && !CALM) M.head.rotation.y += dt * 2.1;
+        M.sweep.rotation.y = M.head.rotation.y;
+        M.sweep.visible = sweepA > 0.01;
+        M.disc.material.opacity = sweepA * (state.style === "dark" ? 0.85 : 0.7);
       }
-      M.ring.material.opacity = M.status === "bad" ? 0.35 + 0.65 * pulse : 0.9;
-      if (M.beacon && M.status === "bad") M.beacon.visible = pulse > 0.3;
-      else if (M.beacon) M.beacon.visible = true;
     }
-    if (sel.visible) {
-      const M = marks[state.openKey];
-      sel.scale.setScalar((M.foot + 0.75) * M.scale);
-    }
-    // shadows only matter close up: keep the shadow box around the view
-    const hb = Math.min(70, Math.max(8, far * 0.6));
+    const O = state.openKey && marks[state.openKey];
+    if (O) {
+      sel.mesh.position.set(O.pos.x, O.pos.y + Y.flat, O.pos.z);
+      sel.mesh.scale.setScalar(O.pinned ? far * 0.02 : (O.foot + 1.1) * O.scale);
+      sel.opacity = O.pinned ? 0 : 0.95;
+    } else sel.opacity = 0;
+    if (state.edit) sel.opacity = 0;
+    const hb = Math.min(60, Math.max(1.2, far * 0.62));
     const sc = sunM.shadow.camera;
-    if (Math.abs(sc.right - hb) > 0.5) {
-      sc.left = -hb;
-      sc.right = hb;
-      sc.top = hb;
-      sc.bottom = -hb;
+    sunM.castShadow = far < PIN_AT;
+    if (Math.abs(sc.right - hb) > hb * 0.04) {
+      sc.left = sc.bottom = -hb;
+      sc.right = sc.top = hb;
       sc.near = 1;
-      sc.far = 400;
+      sc.far = 260;
       sc.updateProjectionMatrix();
     }
     sunM.target.position.copy(controls.target);
-    sunM.position.copy(controls.target).add(new THREE.Vector3(40, 90, 30));
-    // the WAN bundle is overview furniture: it fades away as the camera moves in,
-    // so it never crosses the towers and the labels of a close-up
-    const wanA = state.wanOn ? 1 : Math.max(0, Math.min(1, (far - 45) / 55));
-    for (const wl of wanLines) wl.line.material.opacity = 0.75 * wanA;
+    sunM.position.copy(controls.target).add(SUN_DIR);
+
+    // links: an overview layer. A site under the pointer or open in the panel keeps its own
+    const pickK = state.hoverKey || state.openKey;
+    const base = state.wanOn ? 0.9 * fade(30, 70) : 0;
+    for (const w of wanLines) {
+      const mine = pickK && (w.a === pickK || w.b === pickK);
+      const want = state.edit ? 0 : mine ? Math.max(0.95 * fade(9, 26), base) : pickK ? base * 0.16 : w.down ? Math.max(base, 0.9 * fade(16, 40)) : base;
+      w.now += (want - w.now) * Math.min(1, dt * 9);
+      w.rib.opacity = w.now;
+      w.rib.width = mine ? 2.2 : w.down ? 1.9 : 1.4;
+    }
+
     acc += dt;
+    slow += dt;
     if (acc > 2) {
       acc = 0;
       refresh();
     }
-    // labels: keep each pill clear of the model it names, of the other models,
-    // of the fixed chrome and of the viewport edge, then of the labels already placed
+    if (slow > 0.12) {
+      slow = 0;
+      readouts();
+    }
+    layoutLabels(far);
+  }
+
+  /* Labels: keep each pill clear of the marker it names, of the other markers, of the fixed chrome
+     and of the viewport edge, then of the labels already placed. */
+  function layoutLabels(far) {
     const w = innerWidth,
-      h = innerHeight;
-    const hud = hudBoxes();
-    const boxes = [];
+      h = innerHeight,
+      hud = hudBoxes(),
+      boxes = [];
+    // sites that would sit on top of each other share one marker
+    const seen = [];
     for (const k in marks) {
-      const b = screenBox(marks[k]);
+      const M = marks[k];
+      pv.copy(M.pos).project(camera);
+      M.sx = ((pv.x + 1) / 2) * w;
+      M.sy = ((1 - pv.y) / 2) * h;
+      M.on = pv.z < 1 && M.sx > -30 && M.sx < w + 30 && M.sy > -30 && M.sy < h + 60;
+      M.group = null;
+      if (M.on && M.pinned && !(state.edit && state.edit.M === M)) seen.push(M);
+      else M.pin.style.display = "none";
+    }
+    seen.sort((a, b) => b.label.prio - a.label.prio || a.label.seq - b.label.seq);
+    const heads = [];
+    for (const M of seen) {
+      const H = heads.find((q) => Math.hypot(q.sx - M.sx, q.sy - M.sy) < (q.kind === "dc" ? 25 : 21));
+      if (H) {
+        H.group.push(M);
+        M.pin.style.display = "none";
+        M.group = null;
+        M.hidden = true;
+      } else {
+        M.group = [M];
+        M.hidden = false;
+        heads.push(M);
+      }
+    }
+    for (const H of heads) {
+      const n = H.group.length;
+      const st = H.group.reduce((a, q) => (ST_RANK[q.status] > ST_RANK[a] ? q.status : a), "none");
+      const big = H.kind === "dc" ? 15 : H.kind === "radar" ? 11 : 12;
+      if (H.pin.style.display) H.pin.style.display = "";
+      H.pin.style.transform = `translate(${H.sx.toFixed(1)}px,${H.sy.toFixed(1)}px) translate(-50%,-50%)`;
+      if (H.pin.dataset.st !== st) H.pin.dataset.st = st;
+      if (H.pin.dataset.n !== String(n)) {
+        H.pin.dataset.n = n;
+        H.more.hidden = n < 2;
+        H.more.textContent = n < 2 ? "" : "+" + (n - 1);
+        H.label.el.title = n < 2 ? H.s.title : H.group.map((q) => q.s.title).join(", ");
+        H.label.w = 0;
+      }
+      boxes.push({ m: H, cx: H.sx, x0: H.sx - big, x1: H.sx + big, y0: H.sy - big, y1: H.sy + big });
+    }
+    for (const k in marks) {
+      const M = marks[k];
+      if (!M.on || M.pinned) {
+        if (!M.pinned) M.hidden = false;
+        continue;
+      }
+      M.hidden = false;
+      if (M.pin.dataset.n !== "1") {
+        M.pin.dataset.n = "1";
+        M.more.hidden = true;
+        M.label.w = 0;
+      }
+      const b = screenBox(M);
       if (b) boxes.push(b);
     }
     const placed = [];
     const order = mLabels.slice().sort((a, b) => b.prio - a.prio || a.seq - b.seq);
-    const farOff = far < 70; // place names belong to the overview, not to a close-up
+    const kmStep = far > 170 ? 40 : far > 95 ? 20 : 10;
     for (const L of order) {
-      pv.copy(L.pos).project(camera);
-      let on = pv.z < 1 && Math.abs(pv.x) < 1.15 && Math.abs(pv.y) < 1.15;
-      if (!on || (L.kind === "place" && farOff) || (L.prio === 2 && far > 420)) {
+      if (L.mark && (L.mark.hidden || !L.mark.on || state.edit)) {
         hideLabel(L);
         continue;
       }
+      if (L.kind === "km" && (L.km % kmStep || far < 9)) {
+        hideLabel(L);
+        continue;
+      }
+      if (L.kind === "place" && (far < 7 || (L.small && far > 260) || (!L.small && far < 22))) {
+        hideLabel(L);
+        continue;
+      }
+      pv.copy(L.pos).project(camera);
       const x = ((pv.x + 1) / 2) * w,
         y = ((1 - pv.y) / 2) * h;
+      if (!L.mark && (pv.z >= 1 || x < -40 || x > w + 40 || y < 0 || y > h)) {
+        hideLabel(L);
+        continue;
+      }
       if (!L.w) {
         L.el.style.display = "";
         L.w = L.el.offsetWidth || 80;
         L.h = L.el.offsetHeight || 18;
       }
       const b = L.mark ? boxes.find((q) => q.m === L.mark) : null;
-      const cands = b ? siteCands(L, b) : placeCands(L, x, y);
-      let rect = null,
-        anchor = null;
+      const cands = b ? siteCands(L, b) : L.kind === "km" ? [[x - 3, y - L.h / 2, x - 3 + L.w, y + L.h / 2]] : placeCands(L, x, y);
+      let rect = null;
       for (const c of cands) {
-        const r = clampRect(c, L, w, h);
+        const r = L.mark ? clampRect(c, L, w, h) : c;
         if (!r) continue;
         if (hitsAny(r, placed, 3) || hitsBoxes(r, boxes, L.mark) || hitsAny(r, hud, 2)) continue;
         rect = r;
-        anchor = b;
         break;
       }
       if (!rect) {
@@ -1217,7 +1461,7 @@ const MAP = (() => {
         L.el.style.display = "";
         L.vis = true;
       }
-      if (L.line) drawLeader(L, rect, anchor);
+      if (L.line) drawLeader(L, rect, b);
     }
   }
 
@@ -1287,7 +1531,6 @@ const MAP = (() => {
     if (L.line) {
       L.line.setAttribute("x1", 0);
       L.line.setAttribute("x2", 0);
-      L.dot.setAttribute("cx", -10);
     }
   }
   // hairline from the pill to the model edge it belongs to
@@ -1305,11 +1548,9 @@ const MAP = (() => {
     L.line.setAttribute("x2", show ? lx.toFixed(1) : ax.toFixed(1));
     L.line.setAttribute("y2", show ? ly.toFixed(1) : ay.toFixed(1));
     L.line.style.display = show ? "" : "none";
-    L.dot.setAttribute("cx", ax.toFixed(1));
-    L.dot.setAttribute("cy", ay.toFixed(1));
   }
   // the fixed chrome: labels never sit under a panel, the rail or the legend
-  const HUD_SEL = ["#brand", "#search", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar"];
+  const HUD_SEL = ["#shell", "#search", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar", "#incbar", "#mapStyle", "#mapNav", "#mapFoot"];
   let hudCache = [],
     hudAt = -1e9;
   function hudBoxes() {
@@ -1332,6 +1573,7 @@ const MAP = (() => {
   }
 
   function hitTest() {
+    if (state.edit) return null;
     // towers in front can cover the base of the next site: take the site whose base is nearest the ray
     const hs = ray.intersectObjects(pickM, false);
     let best = null,
@@ -1339,36 +1581,46 @@ const MAP = (() => {
     for (const hh of hs) {
       const M = hh.object.userData.obj,
         d = ray.ray.distanceSqToPoint(M.pos);
-      if (d < bd) {
+      if (!M.pinned && d < bd) {
         bd = d;
         best = M;
       }
     }
+    hover(best);
     return best;
   }
   function home() {
     if (panel.classList.contains("open")) panel.classList.remove("open");
     closeSite();
-    startTween(HOMEM.pos, HOMEM.tgt, 1300);
+    const H = homeView();
+    startTween(H.pos, H.tgt, 1500);
   }
 
   panel.addEventListener("click", (ev) => {
     const t = ev.target.closest("button");
     if (!t) return;
-    if (t.dataset.mnet) {
-      const s = sites[t.dataset.mnet];
-      setMode("physical");
-      return select(s);
-    }
+    if (t.dataset.min) return enterFromMap(sites[t.dataset.min]);
+    if (t.dataset.mpos) return startEdit(t.dataset.mpos);
     if (t.dataset.mep) {
       const s = sites[state.openKey],
         e = s && s.epMap[t.dataset.mep];
       if (!e) return;
-      setMode("physical");
       return select(e);
     }
     if (t.id === "px" && state.active) closeSite();
   });
+  document.addEventListener("keydown", (ev) => {
+    if (!state.active || ev.key !== "Escape") return;
+    if (state.edit) return endEdit();
+    closeSite();
+  });
+
+  // status follows the live feed, not the next tick
+  const _applyLive = applyState;
+  applyState = function (s) {
+    _applyLive(s);
+    refresh();
+  };
 
   return {
     scene: ms,
@@ -1376,6 +1628,18 @@ const MAP = (() => {
     get active() {
       return state.active;
     },
+    get ground() {
+      return ground;
+    },
+    get settled() {
+      return !!ground && ground.settled;
+    },
+    set onEnterSite(f) {
+      enterFromMap = f;
+    },
+    pick,
+    state,
+    setStyle,
     enter,
     leave,
     tick,
@@ -1430,7 +1694,7 @@ if (MAP) {
     $("#isoTxt").innerHTML =
       `Inside <b>${esc(s.title)}</b> · physical topology`;
     bar.hidden = false;
-    $("#home").textContent = "Whole map";
+    $("#home").textContent = "Back to the map";
     labelsDirty = true;
   }
   function unisolate() {
@@ -1533,8 +1797,8 @@ if (MAP) {
   select = function (o, opts) {
     if (!o) return;
     if (MAP.active) {
-      if (o.mapSite) return enterSite(o.s);
-      if (o.devices) return enterSite(o);
+      if (o.mapSite) return MAP.pick(o);
+      if (o.devices) return MAP.marks[o.key] ? MAP.openSite(o) : enterSite(o);
       const s = siteOf(o);
       if (s && s.group && !o.isLink) return enterSite(s, o);
       _setModeIso("physical");
@@ -1572,7 +1836,31 @@ if (MAP) {
   const want = new URLSearchParams(location.search).get("view");
   if (want !== "network" && want !== "physical") {
     setMode("map");
+    const at = new URLSearchParams(location.search).get("site");
+    if (at && MAP.marks[at]) setTimeout(() => MAP.openSite(sites[at]), 700);
   }
+  $("#b2d").addEventListener("click", () => (location.href = "/#/map"));
+  MAP.onEnterSite = (s) => enterSite(s);
+  const show = (m, view) => () => {
+    if (PKT.isOpen()) PKT.close();
+    if (mode !== m || ISO.s) setMode(m);
+    history.replaceState(null, "", "/3d/" + (view ? "?view=" + view : ""));
+  };
+  SHELL.wire({
+    take: { map: show("map", ""), topology: show("physical", "network"), simulator: () => PKT.open() },
+    password: () => (location.href = "/#/password"),
+    signout: async () => {
+      try {
+        await api("/api/logout", { method: "POST" });
+      } catch (e) {
+        /* the login page is where this ends either way */
+      }
+      location.href = "/";
+    },
+  });
+  const sync = () => SHELL.active(PKT.isOpen() ? "simulator" : MAP.active ? "map" : "topology");
+  new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  sync();
   window.__map = MAP;
   window.__site = {
     enter: enterSite,

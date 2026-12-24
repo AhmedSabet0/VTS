@@ -21,7 +21,9 @@ resize();
 // where the scene should be centred, given the panels that are open
 function baseOffset() {
   if (innerWidth <= 860) return 0;
-  return ((panel.classList.contains("open") ? 446 : 0) - 230) / 2;
+  const st = getComputedStyle(document.documentElement),
+    px = (n) => parseFloat(st.getPropertyValue(n)) || 0;
+  return ((panel.classList.contains("open") ? px("--panel-w") + 24 : 0) - px("--nav-w") - px("--rail-w") - 12) / 2;
 }
 function targetOffset() {
   return baseOffset() + towerAdj;
@@ -323,5 +325,5 @@ window.__net = {
   sim: SIMX,
 };
 
-// /3d/?view=sim opens the packet simulator, so the 2D pages can link to it
+// /3d/?view=sim opens the packet simulator, so the other pages can link to it
 if (new URLSearchParams(location.search).get("view") === "sim") PKT.open();

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NetTwin</title>
 <link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/static/shell.css">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -14,33 +15,19 @@
       <img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo-lg">
       <div>
         <h1>NetTwin</h1>
-        <p class="muted" style="margin:2px 0 0">Network monitoring and simulation</p>
+        <p class="muted" style="margin:2px 0 0">Suez Canal VTS network</p>
       </div>
     </div>
     <label>Username <input name="username" autocomplete="username" required></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <button class="btn primary" type="submit">Sign in</button>
-    <p id="loginErr" class="err"></p>
+    <p id="loginErr" class="err" style="margin:0" role="alert"></p>
     <p class="credit">Created by GET Technical team</p>
   </form>
+  <div class="login-art" aria-hidden="true"><p><b>Port Said to Suez, on one map</b>Live monitoring, packet simulation and cable plans for every site on the canal.</p></div>
 </div>
 
 <div id="app" class="hidden">
-  <header class="top">
-    <div class="brand"><img src="/static/get-group-logo.svg" alt="GET Group" class="brand-logo"> NetTwin <span id="demoTag" class="tag demo hidden">DEMO</span> <span id="liveSrc" class="tag" title="live update source">stream</span></div>
-    <nav id="nav">
-      <a href="/3d/">3D map</a>
-      <a href="/3d/?view=sim">Simulator</a>
-      <a href="#/map" data-r="map">2D map</a>
-      <a href="#/problems" data-r="problems">Problems <b id="nProb" class="cnt"></b></a>
-      <a href="#/incidents" data-r="incidents">Incidents <b id="nInc" class="cnt red"></b></a>
-      <a href="#/devices" data-r="devices">Devices</a>
-      <a href="#/hosts" data-r="hosts">Hosts</a>
-      <a href="#/settings" data-r="settings" class="admin-only">Settings</a>
-    </nav>
-    <div class="summary" id="summary"></div>
-    <div class="user"><span id="userName"></span> <button class="btn small ghost" id="pwBtn">Password</button> <button class="btn small ghost" id="logoutBtn">Sign out</button></div>
-  </header>
   <div id="incBanner" class="inc-banner hidden"></div>
   <div id="simBanner" class="sim-banner hidden"></div>
   <main id="view"></main>
@@ -51,8 +38,10 @@
 <div id="modal" class="modal hidden"><div class="modal-card" id="modalCard"></div></div>
 <div id="toast" class="toast hidden"></div>
 
+<script src="/static/shell.js"></script>
 <script src="/static/sim-session.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/analysis.js"></script>
+<script src="/static/overview.js"></script>
 </body>
 </html>

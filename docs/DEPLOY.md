@@ -61,6 +61,26 @@ docker compose up -d           # without --build
 The remote password needs internet on the server, so leave `REMOTE_AUTH_URL` empty here and use the
 Password button.
 
+The Map view then draws its built-in map. For the satellite photos, fill the cache on a machine
+with internet (start NetTwin there and leave it about ten minutes) and move it:
+
+```bash
+# there
+docker compose cp app:/data/maptiles ./maptiles
+# on the server, in the project folder
+docker compose cp ./maptiles app:/data/
+```
+
+## Map tiles
+
+The server downloads satellite and height tiles once and keeps them in the `maptiles` volume;
+browsers only ever talk to this server. It needs outgoing HTTPS to `tiles.maps.eox.at` and
+`s3.amazonaws.com`. `MAP_ONLINE=0` in `.env` turns that off.
+
+```bash
+docker compose logs app | grep nettwin.map      # "Map cache filled: N new tiles" when it is done
+```
+
 ## Ports already in use
 
 | Port | Used for | If something else owns it |

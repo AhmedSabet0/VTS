@@ -831,9 +831,6 @@ const PT = (() => {
     runTracer();
   }
 
-  const btn = $("#bTrace");
-  if (btn) btn.addEventListener("click", () => PKT.open());
-
   return { open: openTracer, show, trace, tick, goto, configChanged, run: runTracer, result: () => T.res, state: () => T };
 })();
 /* the render loop looks for window.PT: a top-level const is not a property of window */

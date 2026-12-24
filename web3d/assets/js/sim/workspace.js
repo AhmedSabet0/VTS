@@ -885,7 +885,7 @@ const PKT = (() => {
         </div>
         <button type="button" id="smCheck" class="sm-b">Check connectivity</button>
         <button type="button" id="smRestore" class="sm-b" hidden>Restore network</button>
-        <button type="button" id="smClose" class="sm-b">3D chart</button>
+        <button type="button" id="smClose" class="sm-b">Close</button>
       </header>
       <nav class="sm-tools" aria-label="Tools">${Object.keys(TOOLS)
         .map((k) => `<button type="button" data-tool="${k}" title="${TOOLS[k][1]}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${TICON[k]}"/></svg><span>${TOOLS[k][0]}</span></button>`)

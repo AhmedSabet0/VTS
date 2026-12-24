@@ -1,10 +1,10 @@
-/* Packet simulator workspace. Square panels, thin rules and one accent, like the rest of the chart. */
+/* Packet simulator workspace. Panels, rules and accent follow the shared theme (themes/pro.css). */
 #sim {
   --no: #c21f32;
   --yes: #0e7a4c;
   --hold: #c98a0f;
   position: fixed;
-  inset: 0;
+  inset: 0 0 0 var(--nav-w);
   z-index: 40;
   display: grid;
   grid-template: auto minmax(0, 1fr) clamp(150px, 25vh, 250px) / 92px minmax(0, 1fr) minmax(300px, 432px);
@@ -31,7 +31,7 @@
 #sim button {
   background: #fff;
   border: 1px solid var(--rule);
-  border-radius: 0;
+  border-radius: var(--nt-r);
   padding: 5px 10px;
   cursor: pointer;
 }
@@ -58,7 +58,7 @@
 #sim select {
   background: #fff;
   border: 1px solid var(--rule);
-  border-radius: 0;
+  border-radius: var(--nt-r);
   padding: 5px 8px;
   min-width: 0;
 }
@@ -90,8 +90,8 @@
 .sm-seg {
   display: flex;
 }
-.sm-seg button + button {
-  border-left: 0;
+.sm-seg {
+  gap: 2px;
 }
 .sm-find {
   position: relative;
@@ -172,7 +172,7 @@
   background: none;
 }
 #sim .sm-tools button[aria-pressed="true"] {
-  background: #f7e6ef;
+  background: var(--mag-t);
   border-color: var(--mag);
   color: var(--mag);
 }
@@ -420,7 +420,7 @@
 #smEv td:nth-child(3) { max-width: 126px; overflow: hidden; text-overflow: ellipsis; }
 #smEv tr:hover td { background: var(--ink-3); }
 #smEv .now td { background: #fdf3e2; }
-#smEv .on td { background: #f7e0ec; }
+#smEv .on td { background: var(--mag-t); }
 #sim .tp {
   padding: 0 7px;
   border-color: var(--c);
@@ -488,8 +488,9 @@
   background: var(--paper);
   border: 1px solid var(--ink-n);
   box-shadow: 0 10px 34px rgba(19, 41, 61, 0.22);
-  left: 112px;
+  left: calc(var(--nav-w) + 112px);
   top: 74px;
+  border-radius: var(--nt-r2);
 }
 .w-dev { left: auto; right: 450px; width: min(560px, calc(100vw - 24px)); }
 .w-cpdu { width: min(430px, calc(100vw - 24px)); }
@@ -565,6 +566,7 @@ body.sim-open #simbar { z-index: 65; }
   }
   .sm-tools { flex-direction: row; min-height: 68px; }
   #sim .sm-tools button { flex: 1 0 66px; }
+  #sim { inset: 0 0 56px 0; }
   .sm-win { inset: auto 12px 12px !important; width: auto; max-height: 62vh; }
 }
 @media (prefers-reduced-motion: no-preference) {

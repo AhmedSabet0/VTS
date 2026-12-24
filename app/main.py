@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy import desc, select
 
-from . import agent, alerts, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo
+from . import agent, alerts, basemap, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo
 from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, Session, Setting, Trend, User, init_db
 from .state import STATE, now
 
@@ -43,6 +43,7 @@ async def startup():
                  logs.flush_loop(), sdwan.sdwan_loop(), rca.rca_loop(), agent.worker()):
         TASKS.append(asyncio.create_task(coro))
     TASKS.append(asyncio.create_task(discover.first_run()))
+    TASKS.append(asyncio.create_task(basemap.warm(basemap.site_points())))
     log.info("NetTwin ready: %d devices, %d hosts%s", len(topo.TOPO.devices), len(topo.TOPO.hosts),
              " (DEMO MODE)" if config.DEMO_MODE else "")
 
@@ -821,7 +822,7 @@ SCENARIOS = {
     "flap": "The Irsal MPLS link on the Ismailia U-SW01 keeps dropping (bad SFP)",
     "sdwan": "Packet loss on the Ballah MPLS transport",
     "backup": "A Veeam job fails at Ismailia",
-    "loop": "A layer-2 loop at Kap",
+    "loop": "A layer-2 loop at KAP",
     "clear": "Stop all scenarios",
 }
 
@@ -879,6 +880,56 @@ async def demo_restore(name: str, u=Depends(admin)):
     return {"ok": True}
 
 
+# ---------------- map ----------------
+@app.get("/api/map/info")
+async def map_info(u=Depends(current_user)):
+    out = await basemap.info()
+    async with Session() as s:
+        r = await s.get(Setting, "map_sites")
+    out["sites"] = r.value if r else {}
+    return out
+
+
+@app.get("/api/map/tiles/{layer}/{z}/{x}/{y}")
+async def map_tile(layer: str, z: int, x: int, y: int, u=Depends(current_user)):
+    got = await basemap.tile(layer, z, x, y)
+    if not got:
+        # short-lived, so a layer that comes back is picked up without a reload of the cache
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=604800", "X-Tile-Source": got[2]})
+
+
+async def _save_site(key, value, u):
+    async with Session() as s:
+        r = await s.get(Setting, "map_sites")
+        cur = dict(r.value) if r else {}
+        if value is None:
+            cur.pop(key, None)
+        else:
+            cur[key] = value
+        if r:
+            r.value = cur
+        else:
+            s.add(Setting(key="map_sites", value=cur))
+        await s.commit()
+    await audit(u, "map.site", f"{key}: {value['lat']}, {value['lon']}" if value else f"{key}: default position")
+    return {"ok": True, "sites": cur}
+
+
+@app.put("/api/map/sites/{key}")
+async def map_site_put(key: str, body: dict, u=Depends(admin)):
+    try:
+        value = basemap.clean_site(key, body)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return await _save_site(key, value, u)
+
+
+@app.delete("/api/map/sites/{key}")
+async def map_site_delete(key: str, u=Depends(admin)):
+    return await _save_site(key, None, u)
+
+
 # ---------------- web ----------------
 @app.get("/healthz")
 async def healthz():
@@ -913,4 +964,13 @@ async def three_d(path: str, request: Request):
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
 
-app.mount("/static", StaticFiles(directory=config.WEB_DIR), name="static")
+class Static(StaticFiles):
+    """Pages and scripts are checked with the server on every load, so an upgrade never mixes old and new files."""
+
+    def file_response(self, *args, **kw):
+        r = super().file_response(*args, **kw)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/static", Static(directory=config.WEB_DIR), name="static")

@@ -28,15 +28,8 @@ const STEP_TXT = { pending: "To move", moved: "Moved, waiting for link", verifie
 /* ---------------------------------------------------------------- markup */
 document.body.insertAdjacentHTML(
   "beforeend",
-  `<div id="live" class="glass" aria-live="polite">
-    <div class="lv-top"><b>Live</b><span id="lvDemo" hidden>Demo data</span><span id="lvSrc" title="live update source">stream</span><span id="lvAge"></span></div>
-    <div class="lv-cnt" id="lvCnt"></div>
-    <nav class="lv-nav">
-      <a href="/#/analysis">Analysis <b id="lvFind"></b></a><a href="/#/map">2D map</a><a href="/#/problems">Problems <b id="lvProb"></b></a><a href="/#/logs">Logs</a><a href="/#/incidents">Incidents</a><a href="/#/devices">Devices</a><a href="/#/hosts">Hosts</a><a href="/#/settings" id="lvSet" hidden>Settings</a><button type="button" id="lvOut">Sign out</button>
-    </nav>
-  </div>
-  <div id="incbar" hidden></div>
-  <div id="lvErr" hidden>Lost contact with the monitor server. Retrying…</div>`
+  `<div id="incbar" hidden></div>
+  <div id="lvErr" hidden>Lost contact with the monitor server. Trying again…</div>`
 );
 
 /* ---------------------------------------------------------------- helpers */
@@ -310,22 +303,7 @@ function drawPlan(inc) {
 /* ---------------------------------------------------------------- bars */
 function renderBars() {
   const S = LV.st;
-  const c = { up: 0, down: 0, unreachable: 0, other: 0 };
-  for (const x of Object.values(S.devices))
-    c[x.status in c ? x.status : "other"]++;
-  const hDown = Object.values(S.hosts).filter((h) => h.status === "down").length;
-  const sev = {};
-  for (const p of S.problems) if (!p.suppressed_by) sev[p.severity] = (sev[p.severity] || 0) + 1;
-  $("#lvCnt").innerHTML =
-    `<span class="c up"><b>${c.up}</b> up</span>` +
-    `<span class="c dn"><b>${c.down}</b> down</span>` +
-    `<span class="c cut"><b>${c.unreachable}</b> cut off</span>` +
-    (c.other ? `<span class="c"><b>${c.other}</b> no data</span>` : "") +
-    `<span class="c ${hDown ? "dn" : ""}"><b>${hDown}</b> hosts down</span>`;
-  const np = S.problems.filter((p) => !p.suppressed_by).length;
-  $("#lvProb").textContent = np || "";
-  $("#lvFind").textContent = (S.findings || []).length || "";
-  $("#lvDemo").hidden = !S.demo;
+  SHELL.state(S);
   const incs = S.incidents || [];
   const bar = $("#incbar");
   if (!incs.length) {
@@ -347,13 +325,6 @@ $("#incbar").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-lvinc]");
   if (b) showIncident(+b.dataset.lvinc);
 });
-$("#lvOut").addEventListener("click", async () => {
-  try {
-    await api("/api/logout", { method: "POST" });
-  } catch (e) {}
-  location.href = "/";
-});
-
 /* ---------------------------------------------------------------- incident panel */
 function showIncident(id, focusStep, refresh) {
   const inc = (LV.st.incidents || []).find((x) => x.id === id);
@@ -565,11 +536,15 @@ setMode = function (m) {
 async function poll(force) {
   try {
     const s = await api(`/api/state?since=${force ? -1 : LV.ver}`);
+    if (!$("#lvErr").hidden) liveSource(!STREAM.poll);
     $("#lvErr").hidden = true;
     if (s.unchanged) return;
     applyState(s);
   } catch (e) {
-    if (e.message !== "Login required") $("#lvErr").hidden = false;
+    if (e.message !== "Login required") {
+      $("#lvErr").hidden = false;
+      SHELL.source("off");
+    }
   }
 }
 
@@ -615,18 +590,13 @@ function applyState(s) {
    goes quiet without saying so (a buffering proxy, a slept laptop). */
 const STREAM = { es: null, poll: null, watch: null, retry: null, last: 0 };
 
-function liveSource(text, ok) {
-  const el = document.getElementById("lvSrc");
-  if (!el) return;
-  el.textContent = text;
-  el.classList.toggle("poll", !ok);
-  el.title = ok ? "Server push: the chart updates the moment the monitor sees a change"
-                : "Server push is down: falling back to polling /api/state every 4 s";
+function liveSource(ok) {
+  SHELL.source(ok ? "push" : "poll");
 }
 
 function startPolling() {
   if (STREAM.poll) return;
-  liveSource("poll 4 s", false);
+  liveSource(false);
   STREAM.poll = setInterval(() => poll(false), 4000);
 }
 
@@ -640,7 +610,7 @@ function connectStream() {
   try {
     STREAM.es = new EventSource("/api/stream");
   } catch (e) { startPolling(); return; }
-  const alive = () => { STREAM.last = Date.now(); stopPolling(); liveSource("stream", true); };
+  const alive = () => { STREAM.last = Date.now(); stopPolling(); liveSource(true); };
   STREAM.es.addEventListener("state", (e) => {
     alive();
     try { applyState(JSON.parse(e.data)); } catch (err) { /* a torn frame: the next one is whole */ }
@@ -672,7 +642,6 @@ function startLive() {
 }
 
 setInterval(() => {
-  if (LV.lastOk) $("#lvAge").textContent = "updated " + ago(new Date(LV.lastOk).toISOString()) + " ago";
   // pulse the rings of failed devices
   const k = 0.55 + 0.4 * Math.sin(performance.now() / 260);
   for (const m of LV.marks.children) if (m.userData.pulse) m.material.opacity = k;
@@ -680,7 +649,7 @@ setInterval(() => {
 (async () => {
   try {
     LV.me = await api("/api/me");
-    $("#lvSet").hidden = LV.me.role !== "admin";
+    SHELL.user(LV.me);
   } catch (e) {
     return;
   }

@@ -2448,26 +2448,7 @@ SIMX = (() => {
     return T;
   }
   ui();
-  function centerTop() {
-    const open = innerWidth > 860 && panel.classList.contains("open");
-    for (const el of [$("#search"), $("#modes")]) {
-      if (!el) continue;
-      el.style.left = "";
-      if (el.id === "search") el.style.width = "";
-      if (!open) continue;
-      let w = el.offsetWidth;
-      const room = innerWidth - 462 - 246;
-      if (el.id === "search" && w > room && room >= 240) {
-        w = room;
-        el.style.width = w + "px";
-      }
-      const lo = 246 + w / 2,
-        hi = innerWidth - 462 - w / 2;
-      if (lo <= hi) el.style.left = Math.max(lo, Math.min(hi, (innerWidth - 446) / 2)) + "px";
-    }
-  }
   function place() {
-    centerTop();
     if (!T) return;
     T.bar.style.left =
       innerWidth > 860 && panel.classList.contains("open") ? "calc(50% - 223px)" : "";
@@ -2478,7 +2459,7 @@ SIMX = (() => {
     }
     const r = panel.classList.contains("open") ? 462 : 16;
     T.box.style.right = r + "px";
-    T.box.style.left = Math.max(16, innerWidth - r - 780) + "px";
+    T.box.style.left = Math.max(96, innerWidth - r - 780) + "px"; // clear of the navigation
   }
   function setPrompt() {
     T.pr.textContent = promptText() + (isFw(CUR) ? "" : " ");
