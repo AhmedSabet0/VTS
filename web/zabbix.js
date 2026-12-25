@@ -145,13 +145,13 @@ const ZBX = (() => {
         <time datetime="${esc(p.since)}">Since ${esc(clock(p.since))}, ${esc(ago(p.since))}</time>
         <div class="zx-a"><button type="button" class="zx-go" data-zx-do="show">${p.objs.length ? "Show it" : "Open the list"}</button>${admin ? '<button type="button" data-zx-do="ack">Acknowledge</button>' : ""}</div></div>`;
   }
-  function add(key, cls, inner, isNew) {
+  function add(key, cls, inner, isNew, before) {
     const el = document.createElement("section");
     el.className = "zx-card " + cls;
     el.dataset.id = key;
     el.setAttribute("role", "alert");
     el.innerHTML = inner;
-    box.prepend(el);
+    isNew ? box.prepend(el) : box.insertBefore(el, before || null);
     cards.set(key, el);
     if (isNew) {
       // news stays open for a while even beside an open sheet, then folds to its title there
@@ -187,14 +187,16 @@ const ZBX = (() => {
         setTimeout(() => leave(el), 6000);
       }
     }
-    // each one goes on top, so the worst is added last; what arrives later stands above the rest
+    // worst first, but what has just arrived stands above the rest
+    let below = null;
     show.reverse().forEach((p) => {
       let el = cards.get(p.id);
       const sig = [p.level, p.name, p.opdata, admin, siteName(p.site)].join("|");
-      if (!el) (el = add(p.id, "", html(p), fresh)), (el.dataset.sig = sig);
+      if (!el) (el = add(p.id, "", html(p), fresh && known && !known.has(p.id), below)), (el.dataset.sig = sig);
       else if (el.dataset.sig !== sig) (el.innerHTML = html(p)), (el.dataset.sig = sig);
       el.classList.toggle("dis", p.level === 5);
       el.classList.toggle("low", p.level < 3);
+      below = el;
     });
     if (lost && !cards.has("lost"))
       add(

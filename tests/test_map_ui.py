@@ -153,7 +153,9 @@ with sync_playwright() as p:
     check("many risks: the worst three, and a count", page.inner_text(".zx-card >> nth=0").startswith("Disaster") and "2 more" in page.inner_text("#zxMore"))
     page.click(".zx-card >> nth=0 >> [data-zx-do=ack]")
     page.wait_for_function("ZBX.now.problems.find(p => p.level === 5).acked", timeout=8000)
-    check("acknowledged from the popup", "Disaster" not in page.inner_text("#zxCards"))
+    page.wait_for_timeout(500)  # the popup fades out, and the next in line takes its place
+    check("acknowledged from the popup", "Disaster" not in page.inner_text("#zxCards")
+          and page.inner_text(".zx-card >> nth=2").startswith("Average risk"))
     scenario("clear")
     page.wait_for_selector(".zx-card.over", timeout=8000)
     check("a risk that ends says so", "Resolved" in page.inner_text(".zx-card.over >> nth=0"))
