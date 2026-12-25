@@ -71,7 +71,7 @@ function canalStrip() {
   const lo = Math.min(...land.map((s) => s.bx - wide(s.name, s.dc) / 2)), hi = Math.max(...land.map((s) => s.bx + wide(s.name, s.dc) / 2));
   if (lo < 4) land.forEach((s) => { if (s.bx < W / 2) s.bx += 4 - lo; });
   if (hi > W - 4) land.forEach((s) => { if (s.bx > W / 2) s.bx -= hi - W + 4; });
-  const tip = (s) => s.st === "bad" ? `${s.bad.length} device${s.bad.length > 1 ? "s" : ""} down` : s.st === "warn" ? `${s.hosts} host${s.hosts > 1 ? "s" : ""} down` : s.st === "ok" ? "all up" : "no live data";
+  const tip = (s) => s.risks && !s.bad.length ? `${s.risks} risk${s.risks > 1 ? "s" : ""} from Zabbix` : s.st === "bad" ? `${s.bad.length} device${s.bad.length > 1 ? "s" : ""} down` : s.st === "warn" ? `${s.hosts} host${s.hosts > 1 ? "s" : ""} down` : s.st === "ok" ? "all up" : "no live data";
   const node = (s, shape, text) => `<a class="s ${s.st}" href="/3d/?site=${encodeURIComponent(s.key)}" aria-label="${esc(s.name)}, ${tip(s)}"><title>${esc(s.name)}: ${tip(s)}</title>${shape}${text}</a>`;
   return `<svg viewBox="0 0 ${W} 232" role="group" aria-label="Sites along the canal, Port Said to Suez">
     <path class="lake" d="M${X(76)} ${Y + 3}c4 14 26 16 34 0zM${X(97)} ${Y - 4}c26 -20 90 -22 ${X(121) - X(97)} 0l0 8c-40 22 -96 26 -${X(121) - X(97)} 0zM${X(121)} ${Y - 4}c18 -8 60 -10 ${X(134) - X(121)} 0l0 8c-24 9 -60 10 -${X(134) - X(121)} 0z"/>
@@ -149,7 +149,7 @@ function renderOverview() {
     <div class="ov-grid"><div>
       <div class="card"><div class="ov-h"><h3>Active problems</h3><a href="#/problems">All problems</a></div>
         ${probs.length ? `<div class="ov-list">${probs.slice(0, 8).map((p) => `<a href="#/problems"><span><i class="sev ${esc(p.severity)}">${esc(p.severity)}</i></span><span>${esc(p.title)} <em>${esc(siteName(p.site))}</em></span><em>${since(p.started)}</em></a>`).join("")}</div>`
-          : `<p class="ov-none">Nothing is wrong right now.${last ? ` The last problem ended ${since(last.ended)} ago: ${esc(last.title)}.` : ""}</p>`}</div>
+          : `<p class="ov-none">${ZBX.now.problems.length ? "NetTwin's own checks find nothing wrong." : "Nothing is wrong right now."}${last ? ` The last problem ended ${since(last.ended)} ago: ${esc(last.title)}.` : ""}</p>`}</div>
       <div class="card"><div class="ov-h"><h3>Slowest to answer</h3><span class="muted">Ping</span></div><div class="ov-bars">${bars("rtt", " ms", Math.max(20, slow.length ? slow[0].rtt : 0), T.latency_ms * 0.6, T.latency_ms)}</div></div>
       <div class="card"><div class="ov-h"><h3>Latest events</h3><a href="#/logs">All logs</a></div>
         ${OV.logs.length ? `<div class="ov-list">${OV.logs.map((e) => `<div><em>${fmtClock(e.ts)}</em><span>${esc(e.msg)} <em class="mono">${esc(e.code || "")}</em></span><em>${esc(e.device || e.src)}</em></div>`).join("")}</div>` : `<p class="muted">No syslog or trap in the last 24 hours.</p>`}</div>

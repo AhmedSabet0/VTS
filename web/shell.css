@@ -97,6 +97,7 @@
 #shell nav a:hover { background: var(--nt-frame-2); color: var(--nt-accent-2); text-decoration: none; }
 #shell nav a[aria-current="page"] { background: var(--nt-accent); color: #fff; }
 #shell nav a.end { margin-top: auto; }
+#shell nav a[hidden] { display: none; }
 #shell svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #shell nav b {
   position: absolute;

@@ -19,6 +19,7 @@ class State:
         self.version = 0    # bumps on every change, the UI polls it
         self.tunnels = {}   # SD-WAN tunnel key -> state, loss, latency, jitter
         self.sdwan = {"ok": None, "error": None, "devices": {}}
+        self.zabbix = {"on": False, "ok": None, "problems": [], "objects": {}}  # see app/zabbix.py
         self.port_hist = {}  # (device, port) -> recent (util, err_rate, oper) samples
         self.flaps = {}     # (device, port) -> list of oper-change times
         self.watchers = set()  # one asyncio.Event per open /api/stream connection
@@ -70,6 +71,10 @@ DEFAULT_SETTINGS = {
     "logs": {"syslog": True, "traps": True, "trap_community": "public", "known_sources_only": False},
     "sdwan": {"enabled": False, "url": "", "user": "", "password": "", "interval": 120,
               "loss_pct": 2.0, "latency_ms": 150},
+    # Risks from Zabbix at or above min_severity are marked on the map; the rest stays quiet.
+    # "map" ties a Zabbix host to an object by hand: {"zabbix host": device name or host key, or "-" for none}
+    "zabbix": {"enabled": False, "url": "", "token": "", "verify_tls": True, "interval": 30, "min_severity": "Average",
+               "groups": "", "popup": True, "sound": False, "trust_ping": True, "map": {}},
     "ai": {"enabled": False, "url": "http://ollama:11434", "model": "qwen3:14b", "api_key": "",
            "language": "ar", "auto_analyze": True, "min_severity": "Average", "timeout": 240},
     # First-run discovery: the design already carries every management IP, so the only thing a

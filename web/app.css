@@ -153,6 +153,8 @@ td { font-variant-numeric: tabular-nums; }
 .dev .xmark { stroke: var(--down); stroke-width: 2.5; stroke-linecap: round; opacity: .55; }
 .dev.unreachable text { fill: var(--muted); }
 .dev .warnb { fill: #d98a06; }
+.dev.risk rect { stroke: var(--down); stroke-width: 3; fill: var(--nt-bad-t); }
+.dev.risk .warnb { fill: var(--down); }
 .dev .kind { fill: var(--nt-text-3); font-size: 9.5px; font-weight: 400; }
 .plan-num { fill: #fff; font-size: 10px; font-weight: 700; }
 .plan-badge { fill: #c47a05; }

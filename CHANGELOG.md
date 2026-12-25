@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.5.0, 2026-12-26
+- **Zabbix.** NetTwin reads the risks of a Zabbix server (6.0 or later) over its API and shows them where they are. While nothing is wrong, nothing is on the screen. A problem of severity Average or higher puts a red sign on its device or host, on its site and on the map, and opens a popup on whichever page is open: what, where, since when, with **Show it** and **Acknowledge**. A popup that was closed stays closed; the mark stays until Zabbix says the problem is over, and then the popup says Resolved.
+- Hosts of Zabbix are tied to devices by address, then by name. The new **Zabbix** page lists the open risks and every tie, and an admin can put a wrong one right. A name that exists at several sites ties to none of them.
+- The sheet of a device or a host has a **Zabbix** section: its open problems of every severity, its latest values, and its last seven days.
+- **When contact with Zabbix is lost, the screen says so**, also when the Zabbix pages still answer but its server has stopped collecting. An empty screen means all is well, not that nobody is looking.
+- A device this server cannot reach by itself counts as up when Zabbix reaches it (Settings, Zabbix; on by default). The firewalls and most hosts are in a VPN the monitoring server may have no route to. While Zabbix is silent they are unknown, not down, so its restart does not raise an alert for each of them.
+- `tools/zabbix_token.py` makes the account and the API token: read access and seven API methods, nothing else. The token is encrypted in the database, and has to be entered again when the address changes.
+- Demo mode has three Zabbix scenarios under Analysis.
+- Links open a device or a host inside its site: `/3d/?dev=NAME`, `/3d/?host=NAME|IP`.
+- Fixed: Settings was in the navigation of a viewer, who may not open it.
+- New files: `app/zabbix.py`, `web/zabbix.js`, `web/zabbix.css`, `web/zabbix-page.js`, `web3d/assets/js/features/risks.js`, `web3d/assets/css/components/risks.css`, `tools/zabbix_token.py`, `tests/test_zabbix.py`. New key `zabbix` in the settings table; no change to the other tables.
+
 ## 4.4.0, 2026-12-26
 - **Cables can be followed.** They used to share the side of the rack, all in the colour of their type. Now every cable has a track of its own, the way tracks run on a circuit board: down from its port, along the gap under the device, up its own lane beside or between the racks. Host cables fan out over a board under the racks and come down beside their host. The gaps, the lanes and the board are as large as the number of cables needs.
 - **Every cable has its own colour**, different from the ones next to it, and its plugs have the same colour. Red is not used, since it means down. **Colour: Each cable / By type** under Links switches back to colours by type; the choice is remembered.

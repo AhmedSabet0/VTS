@@ -17,7 +17,7 @@ const MAP = (() => {
   const ST_TXT = {
     ok: "All devices up",
     warn: "A host is down",
-    bad: "A device is down",
+    bad: "Device down or at risk",
     none: "No live data",
   };
   const ST_RANK = { none: 0, ok: 1, warn: 2, bad: 3 };
@@ -587,7 +587,17 @@ const MAP = (() => {
       if (h === "down") warn = true;
       if (sim && sim.hosts.has(e.name + "|" + (e.ip || ""))) warn = true;
     }
+    const risk = RISK.level(s.key); // what Zabbix reports there
+    if (risk >= 3) bad = true;
+    else if (risk) warn = true;
     return bad ? "bad" : warn ? "warn" : known ? "ok" : "none";
+  }
+  const flag = (el, n) => (n ? (el.dataset.risk = n) : delete el.dataset.risk);
+  function statusText(M) {
+    const n = RISK.count(M.s.key);
+    if (!n) return M.status === "bad" ? "A device is down" : ST_TXT[M.status];
+    const down = M.s.devices.some((d) => ["down", "unreachable"].includes((live(d.name) || {}).status));
+    return `${n} risk${n > 1 ? "s" : ""} from Zabbix${down ? ", a device is down" : ""}`;
   }
   /* is this site touched by the console's change set (as opposed to a live alarm)? */
   function siteSim(s) {
@@ -599,7 +609,10 @@ const MAP = (() => {
   const railBtn = {};
   document.querySelectorAll("#sites button").forEach((b) => (railBtn[b.dataset.site] = b));
   function refresh() {
-    for (const k in railBtn) railBtn[k].dataset.st = sites[k].ghost ? "none" : siteStatus(sites[k]);
+    for (const k in railBtn) {
+      railBtn[k].dataset.st = sites[k].ghost ? "none" : siteStatus(sites[k]);
+      flag(railBtn[k], RISK.count(k));
+    }
     for (const k in marks) {
       const M = marks[k],
         st = siteStatus(M.s);
@@ -607,6 +620,8 @@ const MAP = (() => {
       M.ring.color = ST_COL[st];
       if (M.beacon) M.beacon.material.color.setHex(ST_COL[st]);
       M.label.el.dataset.st = st;
+      M.risk = RISK.count(k);
+      if (!M.group || M.group.length < 2) flag(M.label.el, M.risk);
       if (siteSim(M.s)) M.label.el.dataset.sim = "1";
       else delete M.label.el.dataset.sim;
     }
@@ -708,7 +723,7 @@ const MAP = (() => {
     head(kind, s.title, "", s.c, esc(where));
     phead.insertAdjacentHTML(
       "beforeend",
-      `<div class="mstat" style="--st:${css(ST_COL[M.status])}"><i></i>${esc(ST_TXT[M.status])}</div>
+      `<div class="mstat" style="--st:${css(ST_COL[M.status])}"><i></i>${esc(statusText(M))}</div>
        ${gs.exact ? "" : `<p class="mnote">This position is approximate${LV.me && LV.me.role === "admin" ? ". Set the exact spot on the map." : "."}</p>`}
        <div class="mact"><button type="button" class="go" data-min="${esc(s.key)}">Open site topology</button>${
          LV.me && LV.me.role === "admin" ? `<button type="button" data-mpos="${esc(s.key)}">Set position</button>` : ""
@@ -719,6 +734,11 @@ const MAP = (() => {
       (byKind[d.ghost ? "ghost" : d.kind] =
         byKind[d.ghost ? "ghost" : d.kind] || []).push(d);
     let html = "";
+    const risks = ZBX.of(s.key).sort((a, b) => b.level - a.level);
+    if (risks.length)
+      html += `<div class="sec mrisk"><h4>Risks from Zabbix (${risks.length})</h4>${risks
+        .map((p) => `<div class="zx-row ${p.level >= 3 ? "" : "low"}">${ZBX.SIGN}<div><b dir="auto">${esc(p.name)}</b><span>${esc(ZBX.where(p))}. ${esc(ZBX.word(p))}, since ${esc(ZBX.clock(p.since))}${p.opdata ? ". " + esc(p.opdata) : ""}${p.acked ? ". Acknowledged" : ""}</span>${p.objs.length ? `<div class="zx-a"><button type="button" data-mrisk="${esc(p.id)}">Show it</button></div>` : ""}</div></div>`)
+        .join("")}</div>`;
     for (const k of KIND_ORDER)
       if (byKind[k])
         html += `<div class="sec"><h4>${KIND_HEAD[k]} (${byKind[k].length})</h4><div class="mlist">${byKind[k].map(devRow).join("")}</div></div>`;
@@ -1391,6 +1411,14 @@ const MAP = (() => {
       if (H.pin.style.display) H.pin.style.display = "";
       H.pin.style.transform = `translate(${H.sx.toFixed(1)}px,${H.sy.toFixed(1)}px) translate(-50%,-50%)`;
       if (H.pin.dataset.st !== st) H.pin.dataset.st = st;
+      const risk = H.group.reduce((a, q) => a + (q.risk || 0), 0); // of every site under this marker
+      if (H.shownRisk !== risk) {
+        H.shownRisk = risk;
+        flag(H.pin, risk);
+        flag(H.label.el, risk);
+        H.label.w = 0;
+      }
+      if (risk && H.label.el.dataset.st !== st) H.label.el.dataset.st = st;
       if (H.pin.dataset.n !== String(n)) {
         H.pin.dataset.n = n;
         H.more.hidden = n < 2;
@@ -1552,7 +1580,7 @@ const MAP = (() => {
     L.line.style.display = show ? "" : "none";
   }
   // the fixed chrome: labels never sit under a panel, the rail or the legend
-  const HUD_SEL = ["#shell", "#search", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar", "#incbar", "#mapStyle", "#mapNav", "#mapFoot"];
+  const HUD_SEL = ["#shell", "#search", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar", "#incbar", "#mapStyle", "#mapNav", "#mapFoot", "#zxPop"];
   let hudCache = [],
     hudAt = -1e9;
   function hudBoxes() {
@@ -1602,6 +1630,10 @@ const MAP = (() => {
     const t = ev.target.closest("button");
     if (!t) return;
     if (t.dataset.min) return enterFromMap(sites[t.dataset.min]);
+    if (t.dataset.mrisk) {
+      const p = ZBX.now.problems.find((x) => x.id === t.dataset.mrisk);
+      return p && ZBX.go(p);
+    }
     if (t.dataset.mpos) return startEdit(t.dataset.mpos);
     if (t.dataset.mep) {
       const s = sites[state.openKey],
@@ -1678,7 +1710,7 @@ if (MAP) {
   function isolate(s) {
     /* the map's site-state ring is scaled for the whole canal: inside a site it
        lands as a stray disc behind the devices, so it stays out of this view */
-    const keep = new Set([s.group, grid, hl, packet, TRACE.group, LV.plan]);
+    const keep = new Set([s.group, grid, hl, packet, TRACE.group, LV.plan, RISK.group]);
     for (const L of links)
       if (L.obj && L.a.site === s && L.b.site === s) keep.add(L.obj);
     ISO.saved = [];
@@ -1692,6 +1724,7 @@ if (MAP) {
     const mine = new Set(s.devices.map((d) => d.label));
     for (const L of labelList) L.isoHide = !mine.has(L);
     ISO.s = s;
+    RISK.place();
     document.body.classList.add("is-site");
     $("#isoTxt").innerHTML =
       `Inside <b>${esc(s.title)}</b> · point at a cable or a port to follow it`;
@@ -1705,6 +1738,7 @@ if (MAP) {
     ISO.saved = [];
     for (const L of labelList) L.isoHide = false;
     ISO.s = null;
+    RISK.place();
     document.body.classList.remove("is-site");
     bar.hidden = true;
     $("#home").textContent = "Whole canal";
@@ -1841,6 +1875,14 @@ if (MAP) {
     const at = new URLSearchParams(location.search).get("site");
     if (at && MAP.marks[at]) setTimeout(() => MAP.openSite(sites[at]), 700);
   }
+  // ?dev=NAME and ?host=NAME|IP open that object inside its site; the Zabbix popups link here
+  const one = new URLSearchParams(location.search);
+  const target = one.get("dev") || one.get("host");
+  if (target)
+    setTimeout(() => {
+      RISK.show({ key: target });
+      history.replaceState(null, "", "/3d/");
+    }, 900);
   $("#b2d").addEventListener("click", () => (location.href = "/#/map"));
   MAP.onEnterSite = (s) => enterSite(s);
   const show = (m, view) => () => {

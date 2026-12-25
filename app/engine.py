@@ -6,7 +6,7 @@ import logging
 
 from sqlalchemy import delete, func, select
 
-from . import alerts, config, poller, topo
+from . import alerts, config, poller, topo, zabbix
 from .db import DeviceCfg, HostCfg, Incident, Problem, Sample, Session, Setting, Trend
 from .state import DEFAULT_SETTINGS, SEVERITIES, STATE, now
 
@@ -98,11 +98,23 @@ async def ping_devices():
                 STATE.devices[n]["status"] = "unmonitored"
             continue
         alive, rtt, loss = res.get(ip, (False, None, 100.0))
+        by = None
+        if not alive:  # no route from here is not the same as down: Zabbix may be able to reach it
+            seen = zabbix.vouches(T.poll_groups[gid])
+            if seen:
+                alive, (rtt, loss), by = True, seen, "zabbix"
+        # own: this server itself reached it last. What it never reached, it cannot call down
+        # while the one that does is silent.
+        g["own"] = by is None if alive else g.get("own", False)
+        if not alive and not g["own"] and zabbix.blind():
+            for n in T.poll_groups[gid]:
+                STATE.devices[n].update(rtt=None, loss=None, ping_ok=None, ping_by=None)
+            continue
         g["fails"] = 0 if alive else g.get("fails", 0) + 1
+        loss = (loss or 0) * 100 if (loss or 0) <= 1 else loss  # once per group, not once per member
         for n in T.poll_groups[gid]:
             ds = STATE.devices[n]
-            loss = (loss or 0) * 100 if (loss or 0) <= 1 else loss
-            ds["rtt"], ds["loss"], ds["ping_ok"] = rtt, loss, alive
+            ds["rtt"], ds["loss"], ds["ping_ok"], ds["ping_by"] = rtt, loss, alive, by
             ds["fails"] = g["fails"]
             if alive:
                 ds["last_seen"] = now()
@@ -126,6 +138,13 @@ async def host_loop():
                     hs["status"] = "unmonitored"
                     continue
                 alive, rtt, loss = res.get(h["ip"], (False, None, 100.0))
+                seen = None if alive else zabbix.vouches([h["key"]])
+                if seen:
+                    alive, (rtt, loss) = True, seen
+                hs["own"] = not seen if alive else hs.get("own", False)
+                if not alive and not hs["own"] and zabbix.blind():
+                    hs["status"], hs["rtt"] = "unknown", None
+                    continue
                 hs["fails"] = 0 if alive else hs.get("fails", 0) + 1
                 hs["rtt"] = rtt
                 if alive:

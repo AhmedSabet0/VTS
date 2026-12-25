@@ -314,7 +314,7 @@ function frame(now) {
   }
   // top of the view first: a label high up has less room, so it picks before
   // the labels of the devices under it
-  shown.sort((a, b) => a.py - b.py);
+  shown.sort((a, b) => !!b.L.first - !!a.L.first || a.py - b.py); // a device at risk picks its place before all
   for (const s of shown) {
     const L = s.L,
       own = ownBox(L);
@@ -329,7 +329,7 @@ function frame(now) {
       }
     }
     // a device label always shows: if nothing is clear, the emptiest spot wins
-    if (!best || (bestCost && !L.dev)) {
+    if (!best || (bestCost && !L.dev && !L.must)) {
       L.el.style.display = "none";
       L.vis = false;
       continue;

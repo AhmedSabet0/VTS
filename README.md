@@ -16,6 +16,7 @@
   - الأجهزة اللي هتتنقل لها كابلات بتبان على الرسمة بإطار أصفر، وعليها عدد الكابلات، والكابلات نفسها خطوط صفرا متقطّعة.
   - الفني بيدوس **Mark moved** بعد ما ينقل الكابل. ولما السويتش يقول إن البورت الجديد بقى up، الخطوة بتخضرّ لوحدها (**Link up**).
   - الخطة كلها بتتبعت في الـ alert، والـ Incident بيتطبع PDF.
+- **الـ risks من Zabbix:** طول ما الدنيا مستقرة مفيش حاجة بتظهر. أول ما Zabbix يقول إن فيه risk من `Average` فما فوق، الجهاز والموقع بيتعلّموا بمثلث أحمر، وبتطلع popup window في أي صفحة إنت فاتحها، ومنها **Show it** بيوديك على الجهاز نفسه (الجزء 14).
 - **Failure drill:** من أي جهاز تقدر تشوف "لو وقع هيحصل إيه"، والخطة بتاعته على الرسمة، من غير ما تلمس الشبكة.
 - **Problems** بـ severity، و**Alerts** على Email وTeams وTelegram وأي webhook، و**graphs** لكل جهاز وكل بورت، و**Hosts** (الـ 235 جهاز اللي في الـ IP List) بالـ ping، و**users** (admin / viewer) و**audit log**.
 
@@ -428,17 +429,59 @@ docker compose --profile ai up -d
 
 ---
 
+## 14. الـ integration مع Zabbix
+
+NetTwin بيقرا من الـ Zabbix API (JSON-RPC) كل 30 ثانية. شغال مع Zabbix **6.0 فأحدث**، ومتجرّب على 6.0.49 و7.0.33 و7.4.17.
+
+### التشغيل
+
+1. اعمل الـ token. السكربت ده بيسألك على login الـ Super admin مرة واحدة ومش بيخزّنه، وبيعمل user بيقرا بس:
+   ```bash
+   python3 /opt/vtsmon/tools/zabbix_token.py http://ZABBIX-IP/zabbix
+   ```
+   بيشتغل من أي جهاز شايف الـ Zabbix ومن غير أي مكتبات. الـ token بيتطبع مرة واحدة.
+2. من **Settings → Zabbix**: حط العنوان والـ token، ودوس **Test connection**، وبعدها علّم **On** ودوس **Save**.
+3. من صفحة **Zabbix** راجع كل host اتربط بأنهي جهاز. الربط بالـ IP الأول وبعدين بالاسم، والغلط بتصلّحه بزرار **Change**.
+
+- **الـ firewall:** من سيرفر NetTwin لـ Zabbix على TCP 80 أو 443 بس. مفيش حاجة مطلوبة في الاتجاه التاني.
+- **لو Zabbix على نفس السيرفر:** اكتب الـ IP بتاع السيرفر، مش `localhost`، لأن `localhost` جوه الـ container هو الـ container نفسه.
+- **ضفت host group جديد في Zabbix؟** شغّل نفس السكربت ومعاه `--rights-only`. من غيرها الـ user مش هيشوف الـ group، والـ token بيفضل زي ما هو.
+
+### اللي بيظهر
+
+| الحالة | على الشاشة |
+|---|---|
+| مفيش risks | ولا حاجة |
+| risk جديد من الحد اللي اخترته | popup فيها الـ severity والجهاز والمشكلة والقيمة، ومثلث أحمر على الجهاز وعلى موقعه في الخريطة، وعدد على أيقونة Zabbix |
+| قفلت الـ popup | العلامة بتفضل، والـ popup مش بترجع غير لو الـ severity زادت |
+| **Acknowledge** (admin بس) | بيتسجل في Zabbix باسمك، والـ popup بتختفي، والعلامة بتفضل لحد ما المشكلة تخلص |
+| المشكلة خلصت | الـ popup بتبقى خضرا **Resolved** وتختفي، والعلامات بتتشال |
+| Zabbix مش بيرد، أو الـ `zabbix-server` واقف | popup برتقاني **No contact with Zabbix**، علشان الشاشة الفاضية ماتتفهمش إن كله تمام |
+
+- **الحد:** `Average` فما فوق. بيتغيّر من **Show risks from**.
+- **اللي مش بيظهر:** المشاكل الـ suppressed (الـ maintenance)، والـ triggers المقفولة، واللي معتمدة على مشكلة تانية (trigger dependencies).
+- **الأجهزة اللي سيرفر NetTwin مش واصل لها** (زي الـ firewalls والـ hosts اللي في VPN 1): لو Zabbix بيعملها ping وبترد، NetTwin بيحسبها up. ولو Zabbix نفسه وقع، الأجهزة دي بتبقى **Unknown** مش down، علشان مايطلعش alert لكل فايروول مع كل restart. تقدر تقفلها من الـ Settings.
+- **host مش موجود على الخريطة** بيطلّع popup من غير علامة.
+
+### الصلاحيات
+
+الـ role اللي السكربت بيعملها مسموح لها بـ 7 methods بس: `host.get` و`hostgroup.get` و`item.get` و`problem.get` و`trigger.get` و`event.get` و`event.acknowledge`. ماتقدرش تقفل problem ولا تغيّر أي إعداد. الـ token متشفّر في الـ database ومش بيرجع للـ browser، ولو العنوان اتغيّر لازم يتكتب من جديد.
+
+**تجربة من غير Zabbix:** في الـ demo mode، من **Analysis** اختار سيناريو من اللي أوله Zabbix.
+
+---
+
 ## الملفات
 
 ```
 app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
-                basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، rca.py (الـ correlation)، agent.py (الـ AI)
-web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). overview.js وanalysis.js
-web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor
+                basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، zabbix.py (الـ Zabbix API)، rca.py (الـ correlation)، agent.py (الـ AI)
+web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). overview.js وanalysis.js. zabbix.js: الـ popups في كل الصفحات، وzabbix-page.js: صفحة Zabbix
+web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor، وfeatures/risks.js علامات الـ Zabbix
                 assets/js/map/: أرضية الخريطة (tiles.js) والخطوط والمراكب (overlays.js)
                 assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)
 topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
-tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة
-tests/          engine.test.mjs وtest_api.py وtest_map.py، ومن المتصفح test_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
+tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة. zabbix_token.py: الـ user والـ token بتوع Zabbix
+tests/          engine.test.mjs وtest_api.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
 docs/           DEPLOY.md: التركيب والتحديث على السيرفر
 ```

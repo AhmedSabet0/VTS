@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy import desc, select
 
-from . import agent, alerts, basemap, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo
+from . import agent, alerts, basemap, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo, zabbix
 from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, Session, Setting, Trend, User, init_db
 from .state import STATE, now
 
@@ -40,7 +40,7 @@ async def startup():
     await engine.load_config()
     await logs.start_receivers()
     for coro in (engine.ping_loop(), engine.snmp_loop(), engine.host_loop(), engine.retention_loop(),
-                 logs.flush_loop(), sdwan.sdwan_loop(), rca.rca_loop(), agent.worker()):
+                 logs.flush_loop(), sdwan.sdwan_loop(), zabbix.loop(), rca.rca_loop(), agent.worker()):
         TASKS.append(asyncio.create_task(coro))
     TASKS.append(asyncio.create_task(discover.first_run()))
     TASKS.append(asyncio.create_task(basemap.warm(basemap.site_points())))
@@ -157,7 +157,7 @@ def device_live(name):
                 rec["oper_at"] = v["oper_at"].isoformat() if hasattr(v.get("oper_at"), "isoformat") else None
             ports[p] = rec
     out = {k: ds.get(k) for k in ("status", "cause", "rtt", "loss", "cpu", "mem", "uptime", "snmp_ok", "snmp_error",
-                                    "sysname", "sysdescr", "ports_matched", "ha_members", "ha_sync")}
+                                    "sysname", "sysdescr", "ports_matched", "ha_members", "ha_sync", "ping_by")}
     for k in ("rtt", "cpu", "mem", "loss"):
         if isinstance(out.get(k), float):
             out[k] = round(out[k], 1)
@@ -194,6 +194,7 @@ async def state_payload():
         "incidents": [incident_json(i, brief=False) for i in incs],
         "findings": [{"id": f.get("id"), "kind": f["kind"], "severity": f["severity"], "title": f["title"], "root": f["root"],
                       "site": f["site"], "links": f["detail"].get("links", [])} for f in rca.CACHE.values()],
+        "zabbix": zabbix.summary(),
     }
 
 
@@ -593,7 +594,8 @@ async def history(obj: str, metric: str, hours: int = 24, u=Depends(current_user
 
 
 # ---------------- settings, users, audit ----------------
-SECRET_PATHS = [("alerts", "email", "password"), ("alerts", "telegram", "token"), ("sdwan", "password"), ("ai", "api_key")]
+SECRET_PATHS = [("alerts", "email", "password"), ("alerts", "telegram", "token"), ("sdwan", "password"), ("ai", "api_key"),
+                ("zabbix", "token")]
 
 
 def _get(d, path):
@@ -624,8 +626,13 @@ async def get_settings(u=Depends(admin)):
 
 @app.put("/api/settings")
 async def put_settings(body: dict, u=Depends(admin)):
+    if "zabbix" in body:
+        try:
+            body["zabbix"] = zabbix.seal({**STATE.settings.get("zabbix", {}), **body["zabbix"]}, STATE.settings.get("zabbix", {}))
+        except zabbix.ZabbixError as e:
+            raise HTTPException(400, str(e))
     async with Session() as s:
-        for key in ("thresholds", "alerts", "keep", "logs", "sdwan", "ai"):
+        for key in ("thresholds", "alerts", "keep", "logs", "sdwan", "ai", "zabbix"):
             if key not in body:
                 continue
             new = body[key]
@@ -640,6 +647,8 @@ async def put_settings(body: dict, u=Depends(admin)):
         await s.commit()
     await audit(u, "settings.update", ", ".join(body))
     await engine.load_config()
+    if "zabbix" in body:
+        zabbix.reload()
     return {"ok": True}
 
 
@@ -817,12 +826,72 @@ async def get_sdwan(u=Depends(current_user)):
     return {"status": {k: v for k, v in STATE.sdwan.items() if k != "devices"}, "tunnels": list(STATE.tunnels.values())}
 
 
+# ---------------- Zabbix ----------------
+@app.get("/api/zabbix/status")
+async def zabbix_status(u=Depends(current_user)):
+    Z, c = STATE.zabbix, STATE.settings.get("zabbix", {})
+    return {**{k: v for k, v in Z.items() if k not in ("objects", "problems")}, "min_severity": c.get("min_severity"),
+            "interval": c.get("interval"), "problems": len(Z["problems"]), "hosts": zabbix.mapping(), "map": c.get("map") or {}}
+
+
+@app.post("/api/zabbix/test")
+async def zabbix_test(body: dict, u=Depends(admin)):
+    """Try what is in the form, before it is saved. The token stays masked unless it was retyped."""
+    old = STATE.settings.get("zabbix", {})
+    try:
+        return await zabbix.test(zabbix.seal({**old, **body}, old))
+    except zabbix.ZabbixError as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.put("/api/zabbix/map")
+async def zabbix_map(body: dict, u=Depends(admin)):
+    """Tie one Zabbix host to an object by hand. An empty target goes back to automatic."""
+    host, target = str(body.get("host") or "").strip()[:200], str(body.get("target") or "").strip()[:200]
+    known = {h["key"] for h in topo.TOPO.hosts} | set(topo.TOPO.devices)
+    if not host or (target and target != "-" and target not in known):
+        raise HTTPException(400, "Choose a device or a host of the network")
+    async with Session() as s:
+        r = await s.get(Setting, "zabbix")
+        new = dict(r.value)
+        new["map"] = {**(new.get("map") or {}), host: target}
+        if not target:
+            del new["map"][host]
+        r.value = new
+        await s.commit()
+    await audit(u, "zabbix.map", f"{host} -> {target or 'automatic'}")
+    await engine.load_config()
+    zabbix.reload()
+    return {"ok": True}
+
+
+@app.get("/api/zabbix/object/{key:path}")
+async def zabbix_object(key: str, u=Depends(current_user)):
+    try:
+        return await zabbix.detail(key)
+    except zabbix.ZabbixError as e:
+        return {"known": True, "error": str(e)}
+
+
+@app.post("/api/zabbix/problems/{eventid}/ack")
+async def zabbix_ack(eventid: str, body: dict = None, u=Depends(admin)):
+    try:
+        await zabbix.acknowledge(eventid, str((body or {}).get("note") or "").strip(), u.username)
+    except zabbix.ZabbixError as e:
+        raise HTTPException(400, str(e))
+    await audit(u, "zabbix.ack", eventid)
+    return {"ok": True}
+
+
 SCENARIOS = {
     "bottleneck": "Veeam backup saturates the Ismailia A-SW01 downlink to FW01",
     "flap": "The Irsal MPLS link on the Ismailia U-SW01 keeps dropping (bad SFP)",
     "sdwan": "Packet loss on the Ballah MPLS transport",
     "backup": "A Veeam job fails at Ismailia",
     "loop": "A layer-2 loop at KAP",
+    "zabbix_medium": "Zabbix: an Average risk on Port Said CE01",
+    "zabbix_high": "Zabbix: a High risk on the Ismailia firewall",
+    "zabbix_many": "Zabbix: five risks at once, one of them a Disaster",
     "clear": "Stop all scenarios",
 }
 
@@ -839,6 +908,7 @@ async def demo_scenario(name: str, u=Depends(admin)):
     D, T = poller.Demo, topo.TOPO
     if name == "clear":
         D.flap.clear(); D.boost.clear(); D.errors.clear(); sdwan.DemoSdwan.bad.clear()
+        zabbix.Demo.stop()
     elif name == "bottleneck":
         D.boost[("DC-ISMAILIA01-A-SW01", "G1/0/1")] = 9.6e8
         D.boost[("DC-ISMAILIA01-A-SW01", "G1/0/27")] = 9.3e8
@@ -847,6 +917,8 @@ async def demo_scenario(name: str, u=Depends(admin)):
         D.errors[("DC-ISMAILIA01-U-SW01", "G1/0/17")] = 400
     elif name == "sdwan":
         sdwan.DemoSdwan.bad[("BR-BALLAH-CE01", "mpls")] = (6.0, 90.0)
+    elif name in zabbix.Demo.RISKS:
+        zabbix.Demo.start(name)
     elif name == "backup":
         logs.add_event("VEM-ISM01", "backup_fail", "Veeam Backup: Job 'VTS-Servers-Daily' finished with Failed. "
                        "Error: Failed to connect to the repository (timeout)", severity=3, code="EventID 190",

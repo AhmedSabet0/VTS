@@ -46,6 +46,8 @@ const fmtTime = (iso) => iso ? new Date(iso).toLocaleString() : "";
 const shortName = (n) => (n.match(/(U-SW\d+|A-SW\d+|SW\d+|CE\d+|FW\d+)$/) || [n])[0];
 const stLabel = { up: "Up", down: "Down", unreachable: "Unreachable", unknown: "Unknown", unmonitored: "Not monitored" };
 const dot = (s) => `<span class="st"><i class="dot ${esc(s)}"></i>${esc(stLabel[s] || s || "")}</span>`;
+// the red sign beside a name Zabbix reports a risk on
+const riskMark = (key) => { const l = ZBX.level(key); return l ? `<span class="zx-mark${l < 3 ? " low" : ""}" title="${esc(ZBX.on(key).map((p) => p.name).join("\n"))}">${ZBX.SIGN}</span>` : ""; };
 const siteName = (k) => (SITE[k] && SITE[k].name) || k;
 
 /* ---------------- login ---------------- */
@@ -505,9 +507,9 @@ function updateMap() {
   $$("#devs .dev").forEach((g) => {
     const n = g.dataset.dev, d = LIVE.devices[n] || {}, st = devStatus(n);
     const isSim = !!(SIM() && (SIM().devices || []).includes(n));
-    g.setAttribute("class", `dev ${st}${d.maintenance ? " maint" : ""}${SELECTED === n ? " sel" : ""}${targets.has(n) && st === "up" ? " target" : ""}${isSim ? " sim" : ""}`);
+    g.setAttribute("class", `dev ${st}${d.maintenance ? " maint" : ""}${SELECTED === n ? " sel" : ""}${targets.has(n) && st === "up" ? " target" : ""}${isSim ? " sim" : ""}${ZBX.level(n) >= 3 ? " risk" : ""}`);
     $(".xm", g).classList.toggle("hidden", st !== "down");
-    $(".warnb", g).classList.toggle("hidden", !(st === "up" && probDev.has(n)));
+    $(".warnb", g).classList.toggle("hidden", !((st === "up" && probDev.has(n)) || ZBX.level(n)));
     const m = $("[data-metric]", g);
     m.textContent = st === "down" ? `DOWN ${since(d.last_seen) ? since(d.last_seen) : ""}`.trim()
       : st === "unreachable" ? (isSim ? "sim · cut off" : `behind ${shortName(d.cause || (DRILL && DRILL.device) || "")}`)
@@ -604,7 +606,7 @@ function openSite(key) {
   dr.innerHTML = `<button class="btn small ghost close" id="drClose">Close</button><h2>${esc(siteName(key))}</h2>
     <table class="ports"><tr><th>Host</th><th>IP</th><th>Status</th><th>On</th></tr>${hs.map((h) => {
       const s = LIVE.hosts[h.key] || {};
-      return `<tr><td>${esc(h.name)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${dot(s.status)}</td><td class="muted">${h.conns.map((c) => esc(shortName(c.dev) + " " + c.port)).join("<br>")}</td></tr>`;
+      return `<tr><td>${riskMark(h.key)}${esc(h.name)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${dot(s.status)}</td><td class="muted">${h.conns.map((c) => esc(shortName(c.dev) + " " + c.port)).join("<br>")}</td></tr>`;
     }).join("")}</table>`;
   dr.classList.remove("hidden");
   $("#drClose").onclick = closeDrawer;
@@ -738,7 +740,7 @@ function fillDevTable() {
   t.innerHTML = `<tr><th><input type="checkbox" id="selAll" aria-label="Select all"></th><th>Device</th><th>Site</th><th>Type</th><th>IP</th><th>Status</th><th>Latency</th><th>CPU</th><th>Mem</th><th>Uptime</th><th>SNMP</th></tr>` +
     rows.map((d) => {
       const L = LIVE.devices[d.name] || {};
-      return `<tr><td><input type="checkbox" data-sel="${esc(d.name)}" ${checked.has(d.name) ? "checked" : ""}></td><td><a href="#/device/${encodeURIComponent(d.name)}">${esc(d.name)}</a>${L.maintenance ? ' <span class="tag">maint</span>' : ""}</td>
+      return `<tr><td><input type="checkbox" data-sel="${esc(d.name)}" ${checked.has(d.name) ? "checked" : ""}></td><td>${riskMark(d.name)}<a href="#/device/${encodeURIComponent(d.name)}">${esc(d.name)}</a>${L.maintenance ? ' <span class="tag">maint</span>' : ""}</td>
         <td>${esc(d.site_name)}</td><td>${esc(d.kind)}</td><td class="mono">${esc(L.ip || "")}</td><td>${dot(L.status)}</td>
         <td>${L.rtt != null ? L.rtt + " ms" : ""}</td><td>${L.cpu != null ? Math.round(L.cpu) + "%" : ""}</td><td>${L.mem != null ? Math.round(L.mem) + "%" : ""}</td>
         <td>${L.uptime != null ? fmtDur(L.uptime) : ""}</td><td>${L.snmp ? (L.snmp_ok ? "v" + esc(L.snmp) + " ✓" : `<span class="err">v${esc(L.snmp)} ✗</span>`) : '<span class="muted">—</span>'}</td></tr>`;
@@ -884,7 +886,7 @@ function fillHosts() {
   $("#hostTable").innerHTML = `<tr><th>Host</th><th>IP</th><th>Site</th><th>VLAN</th><th>Connected to</th><th>Status</th><th>Latency</th>${isAdmin() ? "<th>Ping</th>" : ""}</tr>` +
     rows.map((h) => {
       const s = LIVE.hosts[h.key] || {};
-      return `<tr><td>${esc(h.name)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${esc(h.site_name)}</td><td>${esc(h.vlan || "")}</td>
+      return `<tr><td>${riskMark(h.key)}${esc(h.name)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${esc(h.site_name)}</td><td>${esc(h.vlan || "")}</td>
         <td class="muted">${h.conns.map((c) => esc(c.dev + " " + c.port)).join("<br>")}</td><td>${dot(s.status)}</td><td>${s.rtt != null ? Math.round(s.rtt * 10) / 10 + " ms" : ""}</td>
         ${isAdmin() ? `<td><input type="checkbox" data-hping="${esc(h.key)}" ${h.ping ? "checked" : ""} ${h.ip ? "" : "disabled"}></td>` : ""}</tr>`;
     }).join("");

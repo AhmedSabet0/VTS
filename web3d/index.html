@@ -19,6 +19,8 @@
     <link rel="stylesheet" href="assets/css/components/cables.css" />
     <link rel="stylesheet" href="assets/css/components/tracer.css" />
     <link rel="stylesheet" href="assets/css/components/sim.css" />
+    <link rel="stylesheet" href="/static/zabbix.css" />
+    <link rel="stylesheet" href="assets/css/components/risks.css" />
   </head>
   <body>
     <div id="stage"></div>
@@ -91,6 +93,7 @@
     </div>
 
     <script src="/static/shell.js"></script>
+    <script src="/static/zabbix.js"></script>
     <script>
       SHELL.mount();
       SHELL.slot().append(document.getElementById("modes"), document.getElementById("search"));
@@ -128,6 +131,7 @@
     <script src="assets/js/ui/pointer.js"></script>
     <script src="assets/js/core/main.js"></script>
     <script src="assets/js/features/live.js"></script>
+    <script src="assets/js/features/risks.js"></script>
     <script src="assets/js/map/tiles.js"></script>
     <script src="assets/js/map/overlays.js"></script>
     <script src="assets/js/features/map-view.js"></script>
