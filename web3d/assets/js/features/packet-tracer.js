@@ -617,7 +617,7 @@ const PT = (() => {
       const L = links.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
       const out = [];
       if (L && L.curve) {
-        const n = L.inter ? 30 : 10;
+        const n = L.inter ? 30 : 48;
         for (let i = 0; i <= n; i++) out.push(L.curve.getPoint(i / n));
       } else out.push(curPos(a).clone(), curPos(b).clone());
       return out;

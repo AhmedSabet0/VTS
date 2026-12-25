@@ -559,22 +559,16 @@ SIMX = (() => {
       if (!d.body) continue;
       const bad =
         !d.ghost && lostDevs.has(d.name) && !(merged && d.twin && !lostDevs.has(d.twin.name));
-      /* a switch wears its port map on the top face, and that face is an unlit texture: the
-         body alone would leave a cut-off switch looking untouched from above */
-      const face = Array.isArray(d.mesh.material) ? d.mesh.material[2] : null;
       if (bad) {
         if (!d._simT)
-          d._simT = [d.body.emissive.getHex(), d.body.emissiveIntensity, d.body.color.getHex(),
-                     face ? face.color.getHex() : null];
+          d._simT = [d.body.emissive.getHex(), d.body.emissiveIntensity, d.body.color.getHex()];
         d.body.emissive.setHex(RED);
         d.body.emissiveIntensity = PLAIN ? 0.35 : 0.9;
         if (PLAIN) d.body.color.setHex(RED);
-        if (face) face.color.setHex(RED);
       } else if (d._simT) {
         d.body.emissive.setHex(d._simT[0]);
         d.body.emissiveIntensity = d._simT[1];
         d.body.color.setHex(d._simT[2]);
-        if (face && d._simT[3] != null) face.color.setHex(d._simT[3]);
         d._simT = null;
       }
       /* the logical view draws a router or a firewall as its routing layers, with the body
@@ -609,13 +603,8 @@ SIMX = (() => {
           return p._shut ? 1 : 0;
         })
         .join("");
-      if (d._sig !== undefined && sig !== d._sig && Array.isArray(d.mesh.material)) {
-        const f = d.mesh.material[2],
-          old = f.map;
-        f.map = faceTexture(d);
-        f.needsUpdate = true;
-        if (old) old.dispose();
-      }
+      // the lamps of the ports it shut turn red
+      if (d._sig !== undefined && sig !== d._sig) DEVICE.paint(d);
       d._sig = sig;
     }
     bar();
@@ -1843,7 +1832,7 @@ SIMX = (() => {
       }
     const e = R.hops.length && R.hops[R.hops.length - 1].endHost;
     const c = e && e.conns.find((c) => c.port.st === "Active");
-    if (c && e.pos) hlCurve(new THREE.LineCurve3(c.dev.pos, e.pos), GRN, false);
+    if (c && e.pos) hlCurve(hostCurve(e, c.dev, c.port), GRN, false);
   }
   function after(ip, vrf, r) {
     const R = PT.trace({ from: { kind: "dev", dev: CUR }, dst: ip, vrf });

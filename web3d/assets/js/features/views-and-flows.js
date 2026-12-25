@@ -60,6 +60,7 @@ function setMode(m) {
     const ep = phys || k === "X-T6";
     if (s.im) s.im.visible = ep;
     if (s.epLines) s.epLines.visible = ep;
+    s.rackG.visible = phys;
     const L = LSITE[k],
       sub = s.label.el.querySelector(".sub");
     let t = "";
@@ -84,8 +85,7 @@ function setMode(m) {
     d.mesh.visible = d.hidden ? merged : true;
     if (d.stack) {
       d.stack.visible = merged;
-      d.body.visible = !merged;
-      d.edges.visible = !merged;
+      d.model.visible = !merged;
     }
     if (d.twin) {
       if (d.primary) {
@@ -234,10 +234,10 @@ function showFlow(i) {
         const mid = a.clone().add(b).multiplyScalar(0.5);
         mid.y = Math.max(a.y, b.y) + 5 + dist * 0.2;
         curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-      } else curve = new THREE.LineCurve3(a, b);
+      } else curve = mode === "logical" ? new THREE.LineCurve3(a, b) : siteCurve(prev, d);
       flowG.add(
         new THREE.Mesh(
-          new THREE.TubeGeometry(curve, prev.site !== d.site ? 56 : 2, 0.24, 6, false),
+          new THREE.TubeGeometry(curve, curve.type === "LineCurve3" ? 2 : 56, 0.24, 6, false),
           new THREE.MeshBasicMaterial({
             color: GOLD,
             transparent: true,
@@ -273,7 +273,7 @@ function tickFlow(dt) {
     R.i = (R.i + 1) % R.tl.length;
     seg = R.tl[R.i];
   }
-  if (seg.curve) packet.position.copy(seg.curve.getPoint(R.t / seg.dur));
+  if (seg.curve) packet.position.copy(seg.curve.getPointAt(Math.min(1, R.t / seg.dur)));
   else {
     packet.position.copy(seg.pos);
     packet.position.y += 0.9;

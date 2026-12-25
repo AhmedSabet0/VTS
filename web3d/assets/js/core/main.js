@@ -2,12 +2,13 @@
 "use strict";
 
 /* ---------------------------------------------------------------- loop */
-let viewOffset = 0;
+let viewOffset = 0,
+  viewDrop = 0; // how far the picture moves up, on a phone with the sheet open
 function applyView() {
   const w = innerWidth,
     h = innerHeight;
   camera.aspect = w / h;
-  if (Math.abs(viewOffset) > 0.5) camera.setViewOffset(w, h, viewOffset, 0, w, h);
+  if (Math.abs(viewOffset) > 0.5 || viewDrop > 0.5) camera.setViewOffset(w, h, viewOffset, viewDrop, w, h);
   else camera.clearViewOffset();
   camera.updateProjectionMatrix();
 }
@@ -25,6 +26,12 @@ function baseOffset() {
     px = (n) => parseFloat(st.getPropertyValue(n)) || 0;
   return ((panel.classList.contains("open") ? px("--panel-w") + 24 : 0) - px("--nav-w") - px("--rail-w") - 12) / 2;
 }
+// a phone shows the sheet over the lower part: centre the site in what is left above it
+function targetDrop() {
+  if (innerWidth > 860 || mode === "map" || !panel.classList.contains("open")) return 0;
+  const top = panel.offsetTop;
+  return top > 120 && top < innerHeight ? innerHeight / 2 - (top + 50) / 2 : 0;
+}
 function targetOffset() {
   return baseOffset() + towerAdj;
 }
@@ -35,6 +42,7 @@ function targetOffset() {
    view until the tower sits in the middle of that band. */
 let towerAdj = 0;
 function bandCentre() {
+  if (innerWidth <= 860) return innerWidth / 2; // the sheet is under the picture, not beside it
   const rail = $("#rail"),
     sheet = $("#panel");
   const left = rail ? rail.getBoundingClientRect().right : 0,
@@ -49,22 +57,37 @@ const v = new THREE.Vector3();
    pushed away by it would end up nowhere near the device it names. */
 function modelPoints(d) {
   if (d._pts) return d._pts;
+  // the box the model stands in is as wide and as tall as the model, so its corners say enough
   const pts = [];
-  d.mesh.traverse((o) => {
-    if (!o.isMesh || !o.geometry || !o.geometry.attributes) return;
-    const pos = o.geometry.attributes.position;
-    if (!pos || !pos.count) return;
-    const step = Math.max(1, Math.ceil(pos.count / 24));
-    for (let i = 0; i < pos.count; i += step) pts.push({ o, i });
-  });
+  for (let i = 0; i < d.mesh.geometry.attributes.position.count; i++) pts.push({ o: d.mesh, i });
   d._pts = pts;
   return pts;
+}
+/* A computer without a graphics card draws every frame on the processor. When the frames come too
+   slowly, give up the shadows first and then the extra sharpness of a dense screen. */
+const QUALITY = { auto: true, step: 0, sum: 0, n: 0 };
+function watchSpeed(ms) {
+  if (!QUALITY.auto || QUALITY.step > 1 || ms > 900) return;
+  QUALITY.sum += ms;
+  if (++QUALITY.n < 40) return;
+  const slow = QUALITY.sum / QUALITY.n > 70;
+  QUALITY.sum = QUALITY.n = 0;
+  if (!slow) return;
+  QUALITY.step++;
+  if (QUALITY.step === 1) {
+    sun.castShadow = false;
+    shadeSite = () => {};
+  } else {
+    renderer.setPixelRatio(1);
+    resize();
+  }
 }
 let last = performance.now(),
   nearSite = null,
   labelsDirty = false;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
+  if (mode !== "map") watchSpeed(now - last);
   last = now;
   /* the packet simulator covers the chart: do not draw what nobody sees */
   if (typeof PKT !== "undefined" && PKT.isOpen()) {
@@ -79,8 +102,11 @@ function frame(now) {
     if (k >= 1) tween = null;
   }
   const want = targetOffset();
-  if (Math.abs(want - viewOffset) > 0.5) {
-    viewOffset = REDUCED ? want : viewOffset + (want - viewOffset) * Math.min(1, dt * 6);
+  const drop = targetDrop();
+  if (Math.abs(want - viewOffset) > 0.5 || Math.abs(drop - viewDrop) > 0.5) {
+    const k = REDUCED ? 1 : Math.min(1, dt * 6);
+    viewOffset += (want - viewOffset) * k;
+    viewDrop += (drop - viewDrop) * k;
     applyView();
   }
   controls.update();
@@ -115,9 +141,13 @@ function frame(now) {
   if (best !== nearSite || labelsDirty) {
     if (nearSite) nearSite.devices.forEach((d) => (d.label.show = false));
     if (best) best.devices.forEach((d) => (d.label.show = d.mesh.visible));
+    if (nearSite !== best) shadeSite(best);
+    else renderer.shadowMap.needsUpdate = true;
     nearSite = best;
     labelsDirty = false;
   }
+  DEVICE.lod();
+  DEVICE.blink(nearSite, dt);
   if (flowRun) tickFlow(dt);
   if (window.PT) PT.tick(dt);
 

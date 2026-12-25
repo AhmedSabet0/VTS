@@ -166,7 +166,6 @@ button.dst:hover { color: var(--nt-accent); }
 .go { background: var(--nt-accent); border-color: var(--nt-accent); color: #fff; border-radius: var(--nt-r); font: 500 13px var(--nt-sans); letter-spacing: 0; text-transform: none; }
 .go:hover { background: var(--nt-accent-2); }
 .pick select { border-radius: var(--nt-r); border-color: var(--nt-line); }
-.face { background: #16283a; border-radius: var(--nt-r); }
 .lead { color: #3a4d5e; }
 .clibtn { border-radius: var(--nt-r); border-color: var(--nt-accent); color: var(--nt-accent); font-family: var(--nt-sans); }
 #err { background: var(--sea); }

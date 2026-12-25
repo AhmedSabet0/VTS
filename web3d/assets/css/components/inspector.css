@@ -1,47 +1,105 @@
 /* Inspector: front panel, port rows, tables, device lists */
-.face button {
-  aspect-ratio: 1.25;
-  border-radius: 2px;
-  border: 1px solid #223a57;
-  background: #0c1a2c;
-  padding: 0;
+.face {
+  --shell: #46525d;
+  --plate: #262f38;
   position: relative;
-  font-family: var(--f-mono);
-  font-size: 8.5px;
-  color: #56708f;
-  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 8px;
+  margin: 0 11px;
+  padding: 10px 10px 10px 24px;
+  background: linear-gradient(#ffffff1f, transparent 4px), var(--plate);
+  border-radius: 3px;
+  border-bottom: 3px solid var(--shell);
+  box-shadow: 0 1px 3px rgba(16, 42, 67, 0.35);
 }
-.face button.a {
-  background: color-mix(in srgb, var(--ok) 30%, #06121c);
-  border-color: var(--ok);
-  color: #d9ffe9;
-  box-shadow: 0 0 8px rgba(62, 229, 143, 0.35);
-}
-.face button.b {
-  background: color-mix(in srgb, var(--bk) 22%, #06121c);
-  border-color: var(--bk);
-  color: #fff2cf;
-}
-.face button.e::after {
+.face.k-router { --shell: #2f6f9f; --plate: #1d2f3d; }
+.face.k-usw { --shell: #22a7a0; --plate: #222b33; }
+.face.k-asw { --shell: #4b93d6; }
+.face.k-fw { --shell: #dfe5ea; --plate: #a3262b; }
+/* rack ears, a screw at the top and at the bottom */
+.face::before,
+.face::after {
   content: "";
   position: absolute;
-  right: 1px;
-  top: 1px;
+  top: 0;
+  bottom: -3px;
+  width: 11px;
+  background:
+    radial-gradient(circle at 50% 9px, #dce4ea 0 2.6px, transparent 3px),
+    radial-gradient(circle at 50% calc(100% - 9px), #dce4ea 0 2.6px, transparent 3px),
+    linear-gradient(90deg, #7f8d99, #a3b0bb);
+}
+.face::before { right: 100%; border-radius: 3px 0 0 3px; }
+.face::after { left: 100%; border-radius: 0 3px 3px 0; }
+.face .lamps {
+  position: absolute;
+  left: 9px;
+  top: 50%;
   width: 5px;
   height: 5px;
+  margin-top: -11px;
   border-radius: 50%;
-  background: var(--est);
+  background: #35e07f;
+  box-shadow: 0 9px 0 #35e07f, 0 18px 0 #4db4ff;
 }
-.face button.sel {
-  outline: 2px solid #fff;
-  outline-offset: 1px;
+.face .bank {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 23px);
+  grid-auto-columns: 21px;
+  gap: 1px;
+  padding: 1px;
+  background: #8c99a4;
+  border-radius: 2px;
 }
-.face button.sfp {
-  border-style: dashed;
-  border-radius: 0;
+.face .bank.one { grid-template-rows: 23px; }
+.face button {
+  position: relative;
+  min-width: 0;
+  padding: 5px 0 0;
+  border: 0;
+  border-radius: 1px;
+  background:
+    linear-gradient(#0b1014, #161e25) 50% 100% / calc(100% - 4px) 15px no-repeat,
+    #aab6c0;
+  background-position: 50% calc(100% - 2px);
+  font: 600 9px/14px var(--f-mono);
+  color: #b9c7d2;
 }
-.face button.x {
-  box-shadow: inset 0 0 0 1px var(--fw);
+/* the lamp of the port */
+.face button::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 1.5px;
+  height: 3px;
+  border-radius: 1px;
+  background: #4a5963;
+}
+/* a plug in the socket */
+.face button.a {
+  background:
+    linear-gradient(#f4f8fa, #cfdae2) 50% calc(100% - 3px) / calc(100% - 7px) 13px no-repeat,
+    linear-gradient(#0b1014, #0b1014) 50% calc(100% - 2px) / calc(100% - 4px) 15px no-repeat,
+    #aab6c0;
+  color: #1b2733;
+}
+.face button.a::before { background: #1fd36c; box-shadow: 0 0 4px #1fd36c; }
+.face button.b { color: #ffd894; }
+.face button.b::before { background: #ffb52e; }
+.face button.sfp { border-radius: 0; letter-spacing: -0.3px; }
+.face .bank:has(.sfp) { grid-auto-columns: 27px; }
+.face button.x { box-shadow: inset 0 0 0 1.5px #ff7a6b; }
+.face button:hover { filter: brightness(1.12); }
+.face button.sel,
+.face button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 0;
+  box-shadow: 0 0 0 4px #006eb8;
+  z-index: 1;
 }
 .filters {
   display: flex;

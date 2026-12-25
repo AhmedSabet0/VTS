@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.3.0, 2026-12-25
+- **Routers, switches and firewalls look like equipment**, in place of the cylinder and the plain boxes: a metal chassis with rack ears, vents, fans and power supplies, and a front panel built from the hardware catalogue, so a C9300-24T has its 24 sockets and its uplink module, a C8300 its six ports and two module bays, an ISR1100X stands on a shelf. The shapes are NetTwin's own; no maker's logo or product design is copied.
+- Every port has a lamp: green in use, amber reserved for backup, red when it is down or shut in the console, dark when free. Lamps of live ports flicker. A device that is down turns red with its lamps out; one that cannot be reached is see-through.
+- Devices stand in racks on a raised floor, with shadows. Patch cords run from port to port along the side of the rack, and host cables come out of their own switch port. Highlights, packets and the failure plan follow the cords.
+- Hosts have shapes: server, workstation, camera, printer, clock, radar, power, storage.
+- The **front panel** in the device sheet is drawn the same way, odd ports over even ones, and the symbols of the **packet simulator** are shaded devices.
+- On a phone the site is centred above the sheet; it used to end up behind it.
+- A computer without a graphics card gives up shadows, then sharpness, when frames come too slowly.
+- Fixed: a device in a failure test kept its old colour on top; a selected cable that was down was drawn over in its normal colour.
+- New files: `web3d/assets/js/scene/devices.js`. No change to the database, the settings or the API.
+
 ## 4.2.0, 2026-12-25
 - **White and light blue theme**, on the blues of the GET Group logo (#006EB8, #388EC7, #63A6D3, #9AC5E2, #DCEBF5): navigation, top bar, map labels and controls, tooltips, the simulator and the sign-in page. Red, amber and green stay for status only.
 - The device console and the host command prompt are white with dark text, like the CLI tab in Packet Tracer.

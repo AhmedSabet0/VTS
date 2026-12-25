@@ -101,6 +101,11 @@ function addCross(p, size) {
   s.renderOrder = 10;
   LV.marks.add(s);
 }
+function addFrame(d, p, color) {
+  const f = DEVICE.frame(d, color, 0.09);
+  f.position.copy(p);
+  LV.marks.add(f);
+}
 function addRing(p, r, color, opacity) {
   const m = new THREE.Mesh(
     new THREE.RingGeometry(r, r + 0.24, 40),
@@ -148,6 +153,8 @@ function restoreDev(d) {
   d.body.color.setHex(d._lv.color);
   d.body.opacity = d._lv.opacity;
   d.body.transparent = d._lv.transparent;
+  d._lv = null;
+  DEVICE.look(d, "up");
 }
 function linkDown(L) {
   // the console's change set first: the server says which of the touched links are down
@@ -207,15 +214,20 @@ function paint() {
     if (x.status === "down") {
       d.body.color.setHex(LC.down);
       addCross(P.clone().add(new THREE.Vector3(0, 0.2, 0)), d.kind === "router" ? 2.6 : 3.4);
-      addRing(P, 2.2, LC.down);
+      addFrame(d, P, LC.down);
+      DEVICE.look(d, "down");
       badSite.set(d.site, "lv-bad");
     } else if (x.status === "unreachable") {
       d.body.color.setHex(LC.cut);
       d.body.transparent = true;
       d.body.opacity = 0.35;
-      addRing(P, 1.8, LC.cut, 0.7);
+      addFrame(d, P, LC.cut);
+      DEVICE.look(d, "cut");
       if (!badSite.has(d.site)) badSite.set(d.site, "lv-warn");
-    } else if (x.maintenance) addRing(P, 1.8, LC.moved, 0.6);
+    } else {
+      if (x.maintenance) addFrame(d, P, LC.moved);
+      DEVICE.look(d, "up", x.ports);
+    }
   }
   // links: red when down, orange when a finding names them (bottleneck, flapping, errors, degraded transport)
   const hot = new Set();
@@ -264,13 +276,15 @@ function drawPlan(inc) {
     const to = devs[s.to_dev],
       a = endPos(s);
     if (!to || !a) return;
-    const b = posOf(to);
+    const b = posOf(to),
+      from = devs[s.from_dev],
+      D2 = mode === "logical" ? null : devs[s.peer] || (from && from.site.epMap[s.peer]);
     let curve;
     if (devs[s.peer] && devs[s.peer].site !== to.site) {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y = Math.max(a.y, b.y) + 6 + a.distanceTo(b) * 0.22;
       curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-    } else curve = new THREE.LineCurve3(a, b);
+    } else curve = D2 && D2.site === to.site ? siteCurve(D2, to) : new THREE.LineCurve3(a, b);
     LV.plan.add(
       new THREE.Mesh(
         new THREE.TubeGeometry(curve, curve.type === "LineCurve3" ? 2 : 48, 0.12, 6, false),
@@ -290,7 +304,7 @@ function drawPlan(inc) {
   });
   for (const [d, n] of count) {
     const P = posOf(d);
-    addRing(P, 2.4, n ? LC.pending : LC.verified);
+    addRing(P, 3.2, n ? LC.pending : LC.verified);
     if (n) {
       const L = addLabel("lb-step tgt", `${n} to plug in`, P.clone().add(new THREE.Vector3(0, 1.6, 0)), LC.pending, () =>
         showIncident(inc.id)

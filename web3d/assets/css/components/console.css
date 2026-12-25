@@ -287,11 +287,9 @@
 .vl.miss {
   opacity: 0.7;
 }
-.face button.dn {
-  background: #ff3b30 !important;
-  border-color: #ff3b30 !important;
-  box-shadow: none !important;
-}
+.face button.dn { color: #ff9b93; }
+.face button.a.dn { color: #b3261e; }
+.face button.dn::before { background: #ff3b30; box-shadow: 0 0 4px #ff3b30; }
 @media (max-width: 860px) {
   #term {
     left: 0 !important;

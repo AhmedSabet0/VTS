@@ -411,12 +411,3 @@
   height: 1px;
   background: var(--line);
 }
-.face {
-  display: grid;
-  grid-template-columns: repeat(var(--cols, 12), 1fr);
-  gap: 4px;
-  padding: 10px;
-  border-radius: 6px;
-  background: #04090f;
-  border: 1px solid var(--line);
-}

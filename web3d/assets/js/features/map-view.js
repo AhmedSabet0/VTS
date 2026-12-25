@@ -1713,11 +1713,11 @@ if (MAP) {
   // the view that frames a whole site from above and in front
   function siteView(s) {
     const c = s.center.clone(),
-      d = Math.max(24, s.size * 1.55);
+      d = Math.max(16.5, s.size * 1.32) * Math.min(2, Math.max(1, 0.66 / camera.aspect));
     return {
       pos: c
         .clone()
-        .add(new THREE.Vector3(0.45, 0.62, 0.78).normalize().multiplyScalar(d)),
+        .add(new THREE.Vector3(0.3, 0.42, 0.88).normalize().multiplyScalar(d)),
       tgt: c,
     };
   }

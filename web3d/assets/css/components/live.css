@@ -274,10 +274,7 @@ body:has(#panel.open) #incbar {
   border-color: #6b7785;
   color: #6b7785;
 }
-.face button.lv-down {
-  outline: 2px solid #d93025;
-  outline-offset: -2px;
-}
+.face button.a.lv-down::before { background: #ff3b30; box-shadow: 0 0 4px #ff3b30; }
 .face button.lv-shut {
   opacity: 0.45;
 }

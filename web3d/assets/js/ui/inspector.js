@@ -40,6 +40,31 @@ function deviceWhere(d) {
     return site + ` · <button type="button" data-fail="${esc(d.name)}">Test its failure</button>`;
   return site;
 }
+/* the front of the device, port for port: the copper sockets, then the fibre cages, first number on
+   top the way they are printed on the metal; a management port stands apart */
+function facePanel(d) {
+  const rj = [],
+    sf = [],
+    aux = [];
+  d.ports.forEach((p, i) => {
+    if (p.notOnModel || p.t === "mgmt") aux.push([p, i]);
+    else if (/sfp|shared/.test(p.t || "")) sf.push([p, i]);
+    else rj.push([p, i]);
+  });
+  const label = (p) =>
+    /^(MGMT|DMZ|WAN\d|HA\d|X\d)$/.test(String(p.p))
+      ? String(p.p)
+      : String(p.p).split("/").pop().replace(/[^\d]/g, "") || "·";
+  const sock = ([p, i]) =>
+    `<button type="button" data-port="${i}" class="${p.st === "Active" ? "a" : p.st === "Backup" ? "b" : ""}${/sfp|shared/.test(p.t || "") ? " sfp" : ""}${p.notOnModel ? " x" : ""}${p._shut ? " dn" : ""}" title="${esc(p.p)}${p.t === "sfp" ? " (SFP)" : ""} ${esc(p.dst || p.note || p.st)}">${esc(label(p))}</button>`;
+  const banks = [];
+  for (const [list, size] of [[rj, 12], [sf, 12], [aux, 12]])
+    for (let i = 0; i < list.length; i += size) {
+      const part = list.slice(i, i + size);
+      banks.push(`<div class="bank${part.length < 5 && list !== sf ? " one" : ""}">${part.map(sock).join("")}</div>`);
+    }
+  return `<div class="face k-${d.kind}"><i class="lamps"></i>${banks.join("")}</div>`;
+}
 function renderDevice(d) {
   const n = (st) => d.ports.filter((p) => p.st === st).length;
   head(KIND[d.kind].label, d.name, d.ip || "", KIND[d.kind].color, deviceWhere(d));
@@ -53,7 +78,6 @@ function renderDevice(d) {
     pbody.innerHTML = logic;
     return;
   }
-  const cols = d.ports.length > 30 ? 13 : d.ports.length > 12 ? 12 : Math.max(4, d.ports.length);
   const H = d.hw,
     hwHtml = !H
       ? ""
@@ -69,7 +93,7 @@ function renderDevice(d) {
             : ""
         }</div>`;
   pbody.innerHTML = `${logic}${hwHtml}<div class="stats"><div class="stat" style="--c:var(--ok)"><b>${n("Active")}</b><span>Active</span></div><div class="stat" style="--c:var(--bk)"><b>${n("Backup")}</b><span>Backup</span></div><div class="stat" style="--c:#7f9bbd"><b>${n("Spare")}</b><span>Spare</span></div></div>
-   <div class="sec"><h4>Front panel</h4><div class="face" style="--cols:${cols}">${d.ports.map((p, i) => `<button type="button" data-port="${i}" class="${p.st === "Active" ? "a" : p.st === "Backup" ? "b" : ""}${/sfp|shared/.test(p.t || "") ? " sfp" : ""}${p.notOnModel ? " x" : ""}${p._shut ? " dn" : ""}" title="${esc(p.p)}${p.t === "sfp" ? " (SFP)" : ""} ${esc(p.dst || p.note || p.st)}">${esc((/^(MGMT|DMZ|WAN\d|HA\d|X\d)$/.test(String(p.p)) ? String(p.p) : String(p.p).split("/").pop().replace(/[^\d]/g, "")) || "·")}</button>`).join("")}</div></div>
+   <div class="sec"><h4>Front panel</h4>${facePanel(d)}</div>
    <div class="sec"><h4>Ports</h4><div class="filters">${[
      ["live", "Connected"],
      ["Backup", "Backup"],
@@ -189,7 +213,7 @@ function highlightPort(d, i) {
     row.scrollIntoView({ block: "nearest", behavior: REDUCED ? "auto" : "smooth" });
   }
   if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
-  else if (p._ep) hlCurve(new THREE.LineCurve3(d.pos, p._ep.pos), WHITE, false);
+  else if (p._ep) hlCurve(hostCurve(p._ep, d, p), WHITE, false);
 }
 function select(o, opts) {
   opts = opts || {};
@@ -220,22 +244,25 @@ function select(o, opts) {
     renderDevice(o);
     setDim(true);
     const P = curPos(o);
-    ring.visible = true;
-    ring.position.set(P.x, P.y - 0.5, P.z);
-    ring.scale.setScalar(o.kind === "router" ? 1.15 : 1.7);
+    ring.visible = false;
+    hlFrame(o, PLAIN ? 0x006eb8 : WHITE);
     for (const p of o.ports) {
       if (p.st === "Spare") continue;
       if (p._link && !p._link.backup) {
-        if (p._link.obj.visible) hlCurve(p._link.curve, C[p._link.cls], p._link.inter);
+        // in the colour it has now: a link that is down stays red under the highlight
+        if (p._link.obj.visible)
+          hlCurve(p._link.curve, p._link.obj.material.color.getHex(), p._link.inter);
       } else if (p._ep && p.st === "Active" && mode === "physical")
-        hlCurve(new THREE.LineCurve3(o.pos, p._ep.pos), p._ep.color, false);
+        hlCurve(hostCurve(p._ep, o, p), p._ep.color, false, true);
     }
     if (mode === "logical") {
       const mine = logicLinks.filter((l) => l.a === o || l.b === o);
       for (const l of mine) hlCurve(l.curve, l.color, l.inter);
       showLL(mine);
     }
-    if (!opts.stay) flyTo(P, o.site.endpoints.length > 12 ? 30 : 22);
+    // keep the whole tower in the middle, so the labels on both sides of it have room
+    if (!opts.stay)
+      flyTo(new THREE.Vector3(o.site.pos[0], P.y, P.z), o.site.endpoints.length > 12 ? 30 : 21);
   } else {
     renderEndpoint(o);
     setDim(true);
@@ -243,7 +270,7 @@ function select(o, opts) {
     ring.position.set(o.pos.x, 0.12, o.pos.z);
     ring.scale.setScalar(0.55);
     for (const c of o.conns)
-      if (c.port.st === "Active") hlCurve(new THREE.LineCurve3(o.pos, c.dev.pos), o.color, false);
+      if (c.port.st === "Active") hlCurve(hostCurve(o, c.dev, c.port), o.color, false);
     if (!opts.stay) flyTo(o.pos, 22);
   }
   pbody.scrollTop = 0;

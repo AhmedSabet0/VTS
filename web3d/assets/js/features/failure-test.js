@@ -187,11 +187,13 @@ function clearFail() {
   while (failG.children.length) failG.children.pop().geometry.dispose();
   for (const [im, i, c] of F.paint) im.setColorAt(i, new THREE.Color(c));
   for (const im of F.ims) im.instanceColor.needsUpdate = true;
-  for (const [mat, e, k] of F.mats) {
+  for (const [mat, e, k, c] of F.mats) {
+    mat.color.setHex(c);
     mat.emissive.setHex(e);
     mat.emissiveIntensity = k;
   }
   for (const L of links) if (!L.backup) L.obj.visible = mode === "physical" || mode === "failure";
+  if (F.dark) DEVICE.look(F.dark, "up");
   applySim(); // repaint what the console has shut
 }
 function ringAt(pos, r, color) {
@@ -210,29 +212,37 @@ function ringAt(pos, r, color) {
   m.position.y -= 0.45;
   failG.add(m);
 }
+function frameAt(d, color) {
+  const f = DEVICE.frame(d, color, 0.09);
+  f.position.copy(d.pos);
+  failG.add(f);
+}
 function runFailure(D) {
   if (!D || !D.net || D.hidden || D.kind === "ext") return;
   stopFlow();
   if (mode !== "failure") setMode("failure");
   clearFail();
   clearHL();
+  unpaint(); // the test starts from the plain picture, not from the live colours
   const F = computeFailure(D);
   failState = F;
   F.paint = [];
   F.ims = new Set();
   F.mats = [];
   const tint = (d, c) => {
-    F.mats.push([d.body, d.body.emissive.getHex(), d.body.emissiveIntensity]);
+    F.mats.push([d.body, d.body.emissive.getHex(), d.body.emissiveIntensity, d.body.color.getHex()]);
+    d.body.color.setHex(c);
     d.body.emissive.setHex(c);
-    d.body.emissiveIntensity = 0.95;
+    d.body.emissiveIntensity = 0.25;
+    frameAt(d, c);
   };
   tint(D, RED);
-  ringAt(D.pos, 2.2, RED);
-  ringAt(D.pos, 2.9, RED);
+  ringAt(D.pos, 3.4, RED);
+  DEVICE.look(D, "down");
+  F.dark = D;
   for (const d of F.isoNow) {
     const back = !F.isoAfter.includes(d);
     tint(d, back ? AMB : RED);
-    ringAt(d.pos, 1.8, back ? AMB : RED);
   }
   const afterSet = new Map(F.after.map((x) => [x.e, x.st]));
   for (const x of F.now) {
@@ -257,7 +267,7 @@ function runFailure(D) {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y = Math.max(a.y, b.y) + 6 + a.distanceTo(b) * 0.22;
       curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-    } else curve = new THREE.LineCurve3(a, b);
+    } else curve = siteCurve(far, s.to);
     failG.add(
       new THREE.Mesh(
         new THREE.TubeGeometry(curve, curve.type === "LineCurve3" ? 2 : 48, 0.13, 6, false),

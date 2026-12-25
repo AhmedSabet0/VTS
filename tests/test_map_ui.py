@@ -56,6 +56,15 @@ with sync_playwright() as p:
     page.wait_for_function("__site.current && __site.current.key === 'BR-KAP'", timeout=15000)
     check("the sheet leads into the site's topology", True)
     page.wait_for_timeout(1800)
+    check("every network device has a model", page.evaluate("Object.values(devs).every(d => d.model && d.dim && d.mesh.children.includes(d.model))"))
+    check("a lamp for every port on the panel", page.evaluate("""Object.values(devs).filter(d => d.hw && d.hw.model).every(d =>
+        d._dev.L.filter(l => l.p).length === d.ports.filter(p => !p.notOnModel && p.t !== 'mgmt').length)"""))
+    check("a cable ends at its two ports", page.evaluate("""links.filter(l => !l.inter && !l.backup).every(l => {
+        const at = (d, p) => DEVICE.portAt(d, p).add(d.pos), c = l.curve.points;
+        return c[0].distanceTo(at(l.a, l.pa)) < 0.01 && c[c.length - 1].distanceTo(at(l.b, l.pb)) < 0.01 })"""))
+    page.evaluate("select(devs['BR-KAP01-SW01'])")
+    page.wait_for_timeout(600)
+    check("the front panel shows every port", page.locator(".face button[data-port]").count() == page.evaluate("devs['BR-KAP01-SW01'].ports.length"))
     page.click("#isoBack")
     page.wait_for_function("document.body.classList.contains('is-map')", timeout=15000)
     for view, test in (("topology", "mode === 'physical' && !document.body.classList.contains('is-map')"), ("simulator", "PKT.isOpen()"),

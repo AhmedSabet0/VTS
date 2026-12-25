@@ -293,15 +293,28 @@
 }
 .nd { cursor: pointer; --c: #3b6ea8; }
 .k-router { --c: #006eb8; }
-.k-usw { --c: #0f7c8a; }
 .k-fw { --c: #b5402f; }
 .nd.host { --c: #5c7484; }
-.nd .b { fill: #fff; stroke: var(--c); stroke-width: 2; }
-.nd:not(.host) .b { fill: var(--c); }
-.nd .l { fill: none; stroke: var(--c); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nd .b { fill: #fff; stroke: var(--c); stroke-width: 1.5; stroke-linejoin: round; }
+.nd .s { fill: color-mix(in srgb, var(--c) 45%, #fff); stroke: var(--c); stroke-width: 1.5; stroke-linejoin: round; }
+.nd .k { fill: #22313d; }
+.nd .w { fill: none; stroke: #7cc4ee; stroke-width: 1.6; }
+.nd .w2 { fill: #63a6d3; }
+.nd .r { fill: none; stroke: #ff6a5e; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.nd .g { fill: #2fd07a; }
+.nd .gl { fill: none; stroke: #2fd07a; stroke-width: 2; }
+.nd .l { fill: none; stroke: var(--c); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.nd .v { fill: none; stroke: rgba(255, 255, 255, 0.35); stroke-width: 1; }
+.nd .f { fill: color-mix(in srgb, var(--c) 45%, #0d1a24); stroke: color-mix(in srgb, var(--c) 45%, #0d1a24); }
+.nd .d { fill: #e3ebf0; }
+.nd:not(.host) .b { fill: var(--c); stroke: color-mix(in srgb, var(--c) 45%, #0d1a24); stroke-width: 1; }
 .nd:not(.host) .l { stroke: #fff; }
-.nd .d { fill: var(--c); }
-.nd:not(.host) .d { fill: #fff; }
+.k-asw { --c: #51626f; }
+.k-usw { --c: #0f7c8a; }
+/* a firewall: white lid, red front */
+.k-fw .b { fill: #f3f6f8 !important; }
+.k-fw .f { fill: #b3262b; stroke: #8f1c21; }
+.k-fw:not(.host) .l { stroke: #b3262b; }
 .nd text {
   font: 600 11px var(--f-body);
   text-anchor: middle;

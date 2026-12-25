@@ -25,7 +25,7 @@ function hit(ev) {
     linkHit = null;
   for (const h of hs) {
     if (h.object.isInstancedMesh)
-      return h.object.userData.site.endpoints[h.instanceId];
+      return h.object.userData.eps[h.instanceId];
     const o = h.object.userData.obj;
     if (o.net) return o;
     if (o.isLink) {
