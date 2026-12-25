@@ -107,6 +107,7 @@ function renderDevice(d) {
      .join("")}</div>
    <div class="rows">${d.ports.map((p, i) => portRow(d, p, i)).join("")}</div></div>`;
   applyFilter();
+  if (pickedPort && pickedPort.d === d) markPort();
 }
 function applyFilter() {
   pbody.querySelectorAll(".row[data-st]").forEach((r) => {
@@ -144,7 +145,7 @@ function renderEndpoint(e) {
        (
          c,
          i
-       ) => `<div class="row" style="--rc:${stColor(c.port.st)}"><span class="pt">${esc(c.port.p)}</span><div class="top"><button class="dst" type="button" data-dev="${esc(c.dev.name)}">${esc(c.dev.name)}</button>${c.port.dp && c.port.dp !== "—" ? `<span class="dp">host port ${esc(c.port.dp)}</span>` : ""}</div>
+       ) => `<div class="row" data-conn="${i}" style="--rc:${c.port._cable ? css(CABLING.colour(c.port._cable)) : stColor(c.port.st)}"><span class="pt">${esc(c.port.p)}</span><div class="top"><button class="dst" type="button" data-dev="${esc(c.dev.name)}">${esc(c.dev.name)}</button>${c.port.dp && c.port.dp !== "—" ? `<span class="dp">host port ${esc(c.port.dp)}</span>` : ""}</div>
      <div class="meta">${c.port.vlan != null ? `<span class="tag v">VLAN ${esc(c.port.vlan)}</span>` : ""}${c.port.link ? `<span class="tag">${esc(c.port.link)}</span>` : ""}${c.port.label ? `<span class="tag">${esc(c.port.label)}</span>` : ""}${c.port.knc ? `<span class="tag k">KNC ${esc(c.port.knc)}</span>` : ""}${c.port.st === "Backup" ? `<span class="tag" style="border-color:var(--bk);color:var(--bk)">Backup, not cabled</span>` : ""}</div></div>`
      )
      .join("")}</div></div>`;
@@ -184,6 +185,7 @@ function renderSite(s) {
         `<button type="button" data-dev="${esc(d.name)}" style="--c:${css(KIND[d.kind].color)}"><span>${esc(d.name)}</span><code>${esc(d.ip || "")}</code></button>`
     )
     .join("")}</div></div>
+   ${cableList(s)}
    ${
      wan.length
        ? `<div class="sec"><h4>Links leaving this site</h4><div class="rows">${wan
@@ -196,24 +198,47 @@ function renderSite(s) {
    }
    ${ipRows.length ? `<div class="sec"><h4>Addresses at this site (${ipRows.length})</h4><div class="scroll"><table class="tbl"><thead><tr><th>Name</th><th>IP</th><th>VLAN</th><th>Runs</th></tr></thead><tbody>${ipRows.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v.ip)}</td><td>${esc(v.vlan ?? "")}</td><td>${esc(v.comp)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
 }
+/* the port picked last keeps its mark when a live update redraws the sheet */
+let pickedPort = null;
+function markPort() {
+  if (!pickedPort) return null;
+  pbody.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
+  const { i } = pickedPort,
+    fb = pbody.querySelector(`[data-port="${i}"]`),
+    row = pbody.querySelector("#r" + i);
+  if (fb) fb.classList.add("sel");
+  if (!row) return null;
+  if (row.style.display === "none") {
+    portFilter = "all";
+    applyFilter();
+  }
+  row.classList.add("sel");
+  return row;
+}
 function highlightPort(d, i) {
   const p = d.ports[i];
   clearHL();
   setDim(true);
-  pbody.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
-  const fb = pbody.querySelector(`[data-port="${i}"]`),
-    row = pbody.querySelector("#r" + i);
-  if (fb) fb.classList.add("sel");
-  if (row) {
-    if (row.style.display === "none") {
-      portFilter = "all";
-      applyFilter();
-    }
-    row.classList.add("sel");
-    row.scrollIntoView({ block: "nearest", behavior: REDUCED ? "auto" : "smooth" });
-  }
-  if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
+  pickedPort = { d, i };
+  const row = markPort();
+  // at once: a live update redraws the sheet and would stop a smooth scroll half way
+  if (row) row.scrollIntoView({ block: "nearest" });
+  if (p._cable && mode !== "logical") TRACE.keep([p._cable]);
+  else if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
   else if (p._ep) hlCurve(hostCurve(p._ep, d, p), WHITE, false);
+}
+/* something in the site on screen that is already in view does not need the camera to move: with the
+   whole site in the picture, both ends of its cables are too */
+function inSight(o, p) {
+  if (nearSite !== o.site || camera.position.distanceTo(p) > 60) return false;
+  const v = p.clone().project(camera),
+    x = ((v.x + 1) / 2) * innerWidth,
+    y = ((1 - v.y) / 2) * innerHeight,
+    wide = innerWidth > 860;
+  const left = wide ? $("#rail").getBoundingClientRect().right : 0,
+    right = wide ? $("#panel").offsetLeft : innerWidth,
+    foot = wide ? innerHeight - 60 : $("#panel").offsetTop;
+  return v.z < 1 && x > left + 40 && x < right - 40 && y > 90 && y < foot;
 }
 function select(o, opts) {
   opts = opts || {};
@@ -226,6 +251,7 @@ function select(o, opts) {
   if (!o.devices && !o.net && mode === "logical" && o.site.key !== "X-T6") setMode("physical");
   if (mode === "logical" && o.twin && !o.primary) o = o.twin;
   current = o;
+  pickedPort = null;
   clearHL();
   panel.classList.add("open");
   $("#hint").style.opacity = 0;
@@ -248,6 +274,7 @@ function select(o, opts) {
     hlFrame(o, PLAIN ? 0x006eb8 : WHITE);
     for (const p of o.ports) {
       if (p.st === "Spare") continue;
+      if (p._cable && mode !== "logical") continue; // these are lit together, below
       if (p._link && !p._link.backup) {
         // in the colour it has now: a link that is down stays red under the highlight
         if (p._link.obj.visible)
@@ -255,13 +282,14 @@ function select(o, opts) {
       } else if (p._ep && p.st === "Active" && mode === "physical")
         hlCurve(hostCurve(p._ep, o, p), p._ep.color, false, true);
     }
+    if (mode !== "logical") TRACE.keep(cablesOf(o).filter((c) => !c.L || c.L.obj.visible));
     if (mode === "logical") {
       const mine = logicLinks.filter((l) => l.a === o || l.b === o);
       for (const l of mine) hlCurve(l.curve, l.color, l.inter);
       showLL(mine);
     }
     // keep the whole tower in the middle, so the labels on both sides of it have room
-    if (!opts.stay)
+    if (!opts.stay && !inSight(o, P))
       flyTo(new THREE.Vector3(o.site.pos[0], P.y, P.z), o.site.endpoints.length > 12 ? 30 : 21);
   } else {
     renderEndpoint(o);
@@ -269,9 +297,8 @@ function select(o, opts) {
     ring.visible = true;
     ring.position.set(o.pos.x, 0.12, o.pos.z);
     ring.scale.setScalar(0.55);
-    for (const c of o.conns)
-      if (c.port.st === "Active") hlCurve(hostCurve(o, c.dev, c.port), o.color, false);
-    if (!opts.stay) flyTo(o.pos, 22);
+    TRACE.keep(cablesOf(o));
+    if (!opts.stay && !inSight(o, o.pos)) flyTo(o.pos, 22);
   }
   pbody.scrollTop = 0;
   controls.autoRotate = false;
@@ -291,6 +318,7 @@ panel.addEventListener("click", (ev) => {
   const t = ev.target.closest("button");
   if (!t) return;
   if (t.id === "px") return closePanel();
+  if (t.dataset.cable != null && current && current.cables) return selectCable(current.cables[+t.dataset.cable]);
   if (t.dataset.cli) return SIMX.open(devs[t.dataset.cli]);
   if (t.dataset.flow != null) return showFlow(+t.dataset.flow);
   if (t.dataset.flows != null) return showFlows();

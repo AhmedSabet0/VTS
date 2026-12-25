@@ -1678,7 +1678,7 @@ if (MAP) {
   function isolate(s) {
     /* the map's site-state ring is scaled for the whole canal: inside a site it
        lands as a stray disc behind the devices, so it stays out of this view */
-    const keep = new Set([s.group, grid, hl, packet]);
+    const keep = new Set([s.group, grid, hl, packet, TRACE.group, LV.plan]);
     for (const L of links)
       if (L.obj && L.a.site === s && L.b.site === s) keep.add(L.obj);
     ISO.saved = [];
@@ -1694,7 +1694,7 @@ if (MAP) {
     ISO.s = s;
     document.body.classList.add("is-site");
     $("#isoTxt").innerHTML =
-      `Inside <b>${esc(s.title)}</b> · physical topology`;
+      `Inside <b>${esc(s.title)}</b> · point at a cable or a port to follow it`;
     bar.hidden = false;
     $("#home").textContent = "Back to the map";
     labelsDirty = true;
@@ -1713,11 +1713,11 @@ if (MAP) {
   // the view that frames a whole site from above and in front
   function siteView(s) {
     const c = s.center.clone(),
-      d = Math.max(16.5, s.size * 1.32) * Math.min(2, Math.max(1, 0.66 / camera.aspect));
+      d = Math.max(16.5, s.size * 1.12, s.top * 1.95) * Math.min(2, Math.max(1, 0.8 / camera.aspect));
     return {
       pos: c
         .clone()
-        .add(new THREE.Vector3(0.3, 0.42, 0.88).normalize().multiplyScalar(d)),
+        .add(new THREE.Vector3(0.13, 0.4, 0.9).normalize().multiplyScalar(d)),
       tgt: c,
     };
   }

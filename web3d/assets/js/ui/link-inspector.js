@@ -70,7 +70,7 @@ function cableHtml(L) {
       ([
         m,
         p,
-      ]) => `<div class="row" style="--rc:${css(C[L.cls])}"><span class="pt">${esc(p.p)}</span>
+      ]) => `<div class="row" style="--rc:${css(linkColor(L))}"><span class="pt">${esc(p.p)}</span>
     <div class="top"><button class="dst" type="button" data-dev="${esc(m.name)}">${esc(m.name)}</button></div>
     <div class="meta">${p.role ? `<span>${esc(p.role)}</span>` : ""}${p.vlan != null ? `<span class="tag v">VLAN ${esc(p.vlan)}</span>` : ""}${p.link ? `<span class="tag">${esc(p.link)}</span>` : ""}${p.label ? `<span class="tag">${esc(p.label)}</span>` : ""}${p.knc ? `<span class="tag k">KNC ${esc(p.knc)}</span>` : ""}${p.loc ? `<span class="tag">${esc(p.loc)}</span>` : ""}${p._shut ? `<span class="tag e">admin down</span>` : ""}</div>${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}</div>`
     )
@@ -104,11 +104,12 @@ function cablePanel(L, where) {
       }[L.cls] || "Link"),
     shortName(L.a) + " " + (L.pa || "") + " ↔ " + shortName(L.b) + " " + (L.pb || ""),
     "",
-    C[L.cls],
+    linkColor(L),
     where
   );
   pbody.innerHTML = cableHtml(L) + endsHtml(L);
-  hlCurve(L.curve, WHITE, L.inter);
+  if (L.cable) TRACE.keep([L.cable]);
+  else hlCurve(L.curve, WHITE, L.inter);
 }
 function selectLink(L, opts) {
   stopFlow();
@@ -134,7 +135,8 @@ function selectLink(L, opts) {
   pbody.scrollTop = 0;
   controls.autoRotate = false;
   $("#tSpin").setAttribute("aria-pressed", "false");
-  if (!opts.stay) {
+  // both ends of a cable inside the site on screen are in view already
+  if (!opts.stay && !(L.cable && nearSite === L.a.site)) {
     const a = curPos(L.a),
       b = curPos(L.b);
     flyTo(a.clone().add(b).multiplyScalar(0.5), Math.max(24, Math.min(110, a.distanceTo(b) * 1.1)));

@@ -21,7 +21,17 @@ const HW = [
     "24 × 1G RJ-45 + 4 × 1G SFP",
   ],
   [
-    /^DC-(ISMAILIA|PORTSAID|SUEZ)01-A-SW0[12]$/,
+    /^DC-ISMAILIA01-A-SW0[12]$/,
+    "C9300-48T-E + C9300-NM-4G",
+    "running config (switch 1 and 2 provision c9300-48t), CDP and the physical drawing; the logical drawing says 24T-E",
+    (n) => {
+      const m = MEMBER(n);
+      return range(`G${m}/0/`, 1, 48, "rj45").concat(range(`G${m}/1/`, 1, 4, "sfp"));
+    },
+    "48 × 1G RJ-45 + 4 × 1G SFP (network module)",
+  ],
+  [
+    /^DC-(PORTSAID|SUEZ)01-A-SW0[12]$/,
     "C9300-24T-E + C9300-NM-4G",
     "drawing (C9300-24T-E); 4 × 1G module from the port mapping",
     (n) => {

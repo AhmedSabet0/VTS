@@ -65,6 +65,41 @@ with sync_playwright() as p:
     page.evaluate("select(devs['BR-KAP01-SW01'])")
     page.wait_for_timeout(600)
     check("the front panel shows every port", page.locator(".face button[data-port]").count() == page.evaluate("devs['BR-KAP01-SW01'].ports.length"))
+    # cables: each on a track of its own, in a colour of its own, and easy to pick out
+    check("no two cables of a site share a track", page.evaluate("""(() => {
+        const runs = (c) => { const o = []; for (let i = 1; i < c.pts.length; i++) { const a = c.pts[i - 1], b = c.pts[i], d = b.clone().sub(a);
+            for (const k of ['x', 'y', 'z']) if (Math.abs(d[k]) > 0.2 && Math.abs(d[k]) > d.length() * 0.999) o.push([k, a, b]) } return o };
+        for (const s of Object.values(sites)) { const all = (s.cables || []).map(runs);
+          for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) for (const [k, a, b] of all[i]) for (const [m, c, d] of all[j]) {
+            if (k !== m) continue;
+            const gap = Math.hypot(...['x', 'y', 'z'].filter((q) => q !== k).map((q) => a[q] - c[q]));
+            const over = Math.min(Math.max(a[k], b[k]), Math.max(c[k], d[k])) - Math.max(Math.min(a[k], b[k]), Math.min(c[k], d[k]));
+            if (gap < 0.05 && over > 0.05) return false } }
+        return true })()"""))
+    page.evaluate("__site.enter(sites['DC-ISMAILIA'])")
+    page.wait_for_function("nearSite === sites['DC-ISMAILIA'] && !tween", timeout=20000)
+    page.wait_for_timeout(1500)
+    check("every cable is found under the pointer", page.evaluate("""nearSite.cables.every((c) => {
+        const v = c.curve.getPointAt(0.5).project(camera), h = TRACE.at((v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, 7);
+        return h && h.c === c })"""))
+    x, y = page.evaluate("(() => { const v = nearSite.runs[12].curve.getPointAt(0.45).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] })()")
+    page.mouse.move(x - 2, y)
+    page.mouse.move(x, y)
+    check("pointing at a cable names both ends", page.evaluate("TRACE.lit.length === 1 && TRACE.lit[0] === nearSite.runs[12]") and page.locator(".ctag").count() == 2)
+    page.mouse.click(x, y)
+    page.mouse.move(700, 890)
+    page.wait_for_timeout(300)
+    check("a click keeps the cable lit", page.evaluate("TRACE.lit.length === 1 && TRACE.lit[0] === nearSite.runs[12] && current === TRACE.lit[0].host"))
+    page.evaluate("select(sites['DC-ISMAILIA'], { stay: true })")
+    check("the sheet lists every cable", page.locator(".cbl").count() == page.evaluate("nearSite.cables.length"))
+    page.locator(".cbl").nth(3).hover()
+    check("a row of the list lights its cable", page.evaluate("TRACE.lit.length") == 1)
+    page.click('[data-hue="type"]')
+    check("cables can be coloured by type", page.evaluate("nearSite.cords.every((c) => c.L._lvc != null || c.L.obj.material.color.getHex() === C[c.L.cls])"))
+    page.click('[data-hue="each"]')
+    page.evaluate("select(devs['DC-ISMAILIA01-FW01'])")
+    page.wait_for_timeout(400)
+    check("the sheet of a firewall opens with its live data", page.locator(".lv-dev").count() == 1)
     page.click("#isoBack")
     page.wait_for_function("document.body.classList.contains('is-map')", timeout=15000)
     for view, test in (("topology", "mode === 'physical' && !document.body.classList.contains('is-map')"), ("simulator", "PKT.isOpen()"),

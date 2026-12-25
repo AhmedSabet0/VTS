@@ -257,9 +257,10 @@ function runFailure(D) {
   }
   for (const im of F.ims) im.instanceColor.needsUpdate = true;
   for (const L of links) if (!L.backup && (L.a === D || L.b === D)) L.obj.visible = false;
-  for (const s of F.steps) {
+  const laid = moveCurves(F.steps.map((s) => ({ to: s.to, port: s.r, host: s.p._ep, peer: s.p._peer, peerPort: s.p.dp })));
+  F.steps.forEach((s, i) => {
     const far = s.p._ep || s.p._peer;
-    if (!far) continue;
+    if (!far) return;
     const a = far.pos,
       b = s.to.pos;
     let curve;
@@ -267,20 +268,9 @@ function runFailure(D) {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y = Math.max(a.y, b.y) + 6 + a.distanceTo(b) * 0.22;
       curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-    } else curve = siteCurve(far, s.to);
-    failG.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(curve, curve.type === "LineCurve3" ? 2 : 48, 0.13, 6, false),
-        new THREE.MeshBasicMaterial({
-          color: GRN,
-          transparent: true,
-          opacity: 0.95,
-          blending: ADD,
-          depthWrite: false,
-        })
-      )
-    );
-  }
+    } else curve = laid.get(i) || siteCurve(far, s.to);
+    failG.add(...moveMeshes(curve, GRN));
+  });
   setDim(true);
   renderFailure(F);
   current = null;

@@ -175,41 +175,12 @@ function deviceMesh(d) {
   return m;
 }
 
-const COL_W = 5.4, // between two racks
-  ROW_H = 2.55, // between two devices in a rack
-  ROW_0 = 1.35; // the lowest device
-const dummy = new THREE.Object3D(),
-  EP_OP = 0.5;
-/* the cable of a host: out of its port, down the front of the rack, along the floor to the host.
-   Points in world space, with the corners rounded. */
-function hostRun(e, d, port) {
-  const o = DEVICE.portAt(d, port && port.p).add(d.pos),
-    k = d.ports.indexOf(port),
-    f = 0.13 + ((k + 40) % 9) * 0.012,
-    front = o.z > d.pos.z,
-    z = d.pos.z + d.dim.D / 2 + 0.42 + (k % 4) * 0.06;
-  const pts = [o.clone()];
-  let x = o.x;
-  if (!front || !d.low) {
-    // from the back, or over other devices: go round by the side of the rack
-    x = d.pos.x + (e.pos.x < d.pos.x ? -1 : 1) * (2.56 + (k % 5) * 0.03);
-    const z1 = front ? z : o.z - 0.2;
-    pts.push(new THREE.Vector3(o.x, o.y, z1), new THREE.Vector3(x, o.y - 0.05, z1));
-    if (!front) pts.push(new THREE.Vector3(x, o.y - 0.05, z));
-  } else pts.push(new THREE.Vector3(x, o.y - 0.06, z));
-  const lane = e.pos.x + ((k % 7) - 3) * 0.03,
-    zl = d.pos.z + 2.6 + (k % 12) * 0.07;
-  pts.push(
-    new THREE.Vector3(x, f, z),
-    new THREE.Vector3(x, f, zl),
-    new THREE.Vector3(lane, f, zl),
-    new THREE.Vector3(lane, f, e.pos.z - 0.3),
-    new THREE.Vector3(e.pos.x, 0.3, e.pos.z - 0.1)
-  );
-  return DEVICE.bend(pts, 0.28);
-}
-// the same run as a curve, for a highlight or a packet to follow
-const hostCurve = (e, d, port) => DEVICE.along(hostRun(e, d, port));
+const dummy = new THREE.Object3D();
+// the run of a host's cable, for a highlight or a packet to follow
+const hostCurve = (e, d, port) =>
+  port && port._cable && port._cable.host === e
+    ? port._cable.curve
+    : new THREE.QuadraticBezierCurve3(DEVICE.mouth(d, port || {}).add(d.pos), d.pos.clone().lerp(e.pos, 0.6).setY(1.2), e.pos.clone());
 function buildSite(s) {
   const g = new THREE.Group();
   g.position.set(s.pos[0], 0, s.pos[1]);
@@ -220,14 +191,11 @@ function buildSite(s) {
   const order = Object.keys(tiers)
     .map(Number)
     .sort((a, b) => a - b);
-  const n = s.endpoints.length,
-    cols = n ? Math.max(4, Math.ceil(Math.sqrt(n * 2.4))) : 0,
-    rows = cols ? Math.ceil(n / cols) : 0;
-  const maxRow = Math.max(...order.map((t) => tiers[t].length), 1);
-  const W = Math.max(maxRow * COL_W, cols * 1.5) + 4,
-    Dp = 6 + rows * 1.5 + (rows ? 2 : 0);
-  s.size = Math.max(W, Dp);
-  s.top = ROW_0 + ROW_H * order.length + 0.4;
+  const n = s.endpoints.length;
+  // the devices are built first: the cabling needs to know where their ports are
+  const rowsOf = order.map((t) => tiers[t].sort((a, b) => a.name.localeCompare(b.name)));
+  rowsOf.flat().forEach(deviceMesh);
+  const { W, Dp, zT, racks, board } = CABLING.plan(s, rowsOf);
   // platform
   const pm = new THREE.Mesh(
     new THREE.BoxGeometry(W, 0.3, Dp),
@@ -253,26 +221,13 @@ function buildSite(s) {
       new THREE.LineBasicMaterial({ color: s.c, transparent: true, opacity: s.ghost ? 0.35 : 0.85 })
     )
   );
-  // the racks: one per column, every row of devices keeps to the same columns
-  const zT = -Dp / 2 + 3;
-  const racks = {};
   s.rackG = new THREE.Group();
   g.add(s.rackG);
-  order.forEach((t, ti) => {
-    const row = tiers[t];
-    row.sort((a, b) => a.name.localeCompare(b.name));
-    row.forEach((d, i) => {
-      const m = deviceMesh(d),
-        c = Math.floor((maxRow - row.length) / 2) + i;
-      m.position.set((c - (maxRow - 1) / 2) * COL_W, ROW_0 + ti * ROW_H, zT);
-      g.add(m);
-      if (!d.hidden && d.dim.rack) {
-        const r = (racks[c] = racks[c] || { x: m.position.x, low: m.position.y, top: 0, shelves: [] });
-        r.top = m.position.y + 1;
-        if (d.dim.desk) r.shelves.push(m.position.y - d.dim.H / 2 - 0.09);
-        d.low = m.position.y === r.low;
-      }
-      d.pos = new THREE.Vector3().copy(m.position).add(g.position);
+  rowsOf.forEach((row) => {
+    row.forEach((d) => {
+      d.mesh.position.copy(d.at);
+      g.add(d.mesh);
+      d.pos = d.at.clone().add(g.position);
       d.label = addLabel(
         "lb-dev",
         esc(d.name.replace(/^(DC|CC|BR)-/, "")) +
@@ -289,15 +244,11 @@ function buildSite(s) {
       d.label.show = false;
     });
   });
-  for (const c in racks) s.rackG.add(DEVICE.rack(racks[c].x, zT, racks[c].top, racks[c].shelves));
+  for (const r of racks) s.rackG.add(DEVICE.rack(r.x, zT, r.top, r.shelves, DEVICE.rackWidth(s)));
+  if (board) s.rackG.add(DEVICE.board(board));
   // endpoints
   if (n) {
-    s.endpoints.sort(
-      (a, b) => String(a.role).localeCompare(String(b.role)) || a.name.localeCompare(b.name)
-    );
     const col = new THREE.Color(),
-      lp = [],
-      lc = [],
       kinds = {};
     for (const e of s.endpoints) (kinds[(e.shape = HOSTGEO.kind(e))] = kinds[e.shape] || []).push(e);
     s.im = new THREE.Group();
@@ -310,38 +261,24 @@ function buildSite(s) {
       s.im.add(im);
       pick.push(im);
     }
-    s.endpoints.forEach((e, i) => {
-      const r = Math.floor(i / cols),
-        c = i % cols;
-      const inRow = Math.min(cols, n - r * cols);
-      dummy.position.set((c - (inRow - 1) / 2) * 1.5, 0.35, zT + 4.5 + r * 1.5);
+    s.endpoints.forEach((e) => {
+      dummy.position.copy(e.at);
       dummy.updateMatrix();
       e.im.setMatrixAt(e.idx, dummy.matrix);
       e.color = roleColor(e.role);
       e.im.setColorAt(e.idx, col.setHex(e.color));
-      e.pos = dummy.position.clone().add(g.position);
-      for (const cn of e.conns) {
-        if (cn.port.st !== "Active") continue;
-        const pts = hostRun(e, cn.dev, cn.port);
-        for (let j = 1; j < pts.length; j++)
-          for (const q of [pts[j - 1], pts[j]]) {
-            lp.push(q.x - g.position.x, q.y, q.z - g.position.z);
-            lc.push(col.r, col.g, col.b);
-          }
-      }
+      e.pos = e.at.clone().add(g.position);
     });
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3));
-    lg.setAttribute("color", new THREE.Float32BufferAttribute(lc, 3));
-    s.epLines = new THREE.LineSegments(
-      lg,
-      new THREE.LineBasicMaterial({
-        vertexColors: true,
-        transparent: true,
-        opacity: EP_OP,
-        depthWrite: false,
-      })
+  }
+  // the cables to the hosts are one mesh; each keeps the part of it that is its own
+  if (s.runs.length) {
+    const o = { pos: [], nor: [], col: [], idx: [] };
+    for (const c of s.runs) c.part = DEVICE.pipe(c.pts, c.r, 6, CABLING.colour(c), o);
+    s.epLines = new THREE.Mesh(
+      DEVICE.tube(o),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.05, transparent: true, opacity: 1 })
     );
+    s.epLines.position.set(-g.position.x, 0, -g.position.z);
     g.add(s.epLines);
   }
   s.center = new THREE.Vector3(s.pos[0], s.top * 0.4, s.pos[1]);
@@ -405,11 +342,12 @@ scene.add(backupGroup);
 function linkPickable(L) {
   if (L.backup || !L.obj) return;
   L.isLink = true;
-  const o = L.wire || L.obj;
-  o.userData.obj = L;
-  pick.push(o);
+  if (L.cable) return;
+  L.obj.userData.obj = L;
+  pick.push(L.obj);
 }
 function curveOf(L) {
+  if (L.cable) return L.cable.curve;
   if (!L.inter) return DEVICE.cord(L, cordNo++);
   const a = L.a.pos,
     b = L.b.pos,
@@ -419,6 +357,31 @@ function curveOf(L) {
   return new THREE.QuadraticBezierCurve3(a, mid, b);
 }
 let cordNo = 0;
+// the colour a link is drawn in while nothing is wrong with it
+const linkColor = (L) => (L.cable ? CABLING.colour(L.cable) : C[L.cls]);
+/* colour every cable again, with the plugs at both ends */
+function paintCables() {
+  const c0 = new THREE.Color();
+  for (const k in sites) {
+    const s = sites[k];
+    for (const c of s.cables || []) {
+      const hex = CABLING.colour(c);
+      DEVICE.plug(c.a, c.pa, hex);
+      if (c.L) {
+        DEVICE.plug(c.b, c.pb, hex);
+        // a cable painted red for now gets its colour when the red goes
+        if (c.L._lvc != null) c.L._lvc = hex;
+        else if (c.L._c0 != null) c.L._c0 = hex;
+        else if (c.L.obj) c.L.obj.material.color.setHex(hex);
+      } else if (c.part) {
+        const a = s.epLines.geometry.attributes.color;
+        c0.setHex(hex);
+        for (let i = c.part[0]; i < c.part[1]; i++) a.setXYZ(i, c0.r, c0.g, c0.b);
+        a.needsUpdate = true;
+      }
+    }
+  }
+}
 for (const L of links) {
   const col = C[L.cls],
     cv = curveOf(L);
@@ -464,18 +427,17 @@ for (const L of links) {
     linkMats.push(m);
     m.userData = { base: 0.85 };
   } else {
-    // a patch cord; it is thin, so the pointer is given a line to catch as well
-    const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.05, transparent: true, opacity: 1 });
-    o = new THREE.Mesh(new THREE.TubeGeometry(cv, 110, 0.034, 7, false), m);
-    o.castShadow = true;
-    L.wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.points), new THREE.LineBasicMaterial({ visible: false }));
-    o.add(L.wire);
+    // a patch cord; the pointer finds it by its distance on screen (features/cable-trace.js)
+    const m = new THREE.MeshStandardMaterial({ color: linkColor(L), roughness: 0.5, metalness: 0.05, transparent: true, opacity: 1 });
+    o = new THREE.Mesh(DEVICE.pipe(L.cable ? L.cable.pts : cv.getPoints(60), 0.036, 8, 0xffffff), m);
     scene.add(o);
     linkMats.push(m);
     m.userData = { base: 1 };
   }
   L.obj = o;
 }
+
+paintCables();
 
 // every live cable can be clicked
 for (const L of links) linkPickable(L);
@@ -492,6 +454,31 @@ function siteCurve(a, b) {
   m.z = Math.max(A.z, B.z) + (a.dim && b.dim ? 1.1 : 0);
   if (!(a.dim && b.dim)) m.y = Math.max(A.y, B.y) * 0.7;
   return new THREE.QuadraticBezierCurve3(A, m, B);
+}
+
+/* the curves of the cables a plan moves, in the order given: [{to, port, host, peer, peerPort}].
+   A cable to a host goes from the new port; one to a device of the site is a patch cord. */
+function moveCurves(list) {
+  const out = new Map(),
+    bySite = new Map();
+  list.forEach((m, i) => {
+    if (m.host && m.host.at && m.host.site === m.to.site && m.port) {
+      if (!bySite.has(m.to.site)) bySite.set(m.to.site, []);
+      bySite.get(m.to.site).push({ i, dev: m.to, port: m.port, host: m.host });
+    } else if (m.peer && m.peer.site === m.to.site && m.port) out.set(i, DEVICE.cord({ a: m.to, pa: m.port.p, b: m.peer, pb: m.peerPort }, i));
+  });
+  for (const [s, l] of bySite) CABLING.moves(s, l).forEach((c, k) => out.set(l[k].i, c));
+  return out;
+}
+/* a cable drawn over the others: with a dark edge when it is dressed in the rack, a plain tube when
+   it runs between sites */
+function moveMeshes(curve, hex) {
+  if (!curve.points)
+    return [new THREE.Mesh(new THREE.TubeGeometry(curve, curve.type === "LineCurve3" ? 2 : 48, 0.12, 6, false), new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.95, depthWrite: false }))];
+  return [
+    new THREE.Mesh(DEVICE.pipe(curve.points, 0.085, 8, 0xffffff), new THREE.MeshBasicMaterial({ color: 0x0d2740, side: THREE.BackSide })),
+    new THREE.Mesh(DEVICE.pipe(curve.points, 0.055, 8, 0xffffff), new THREE.MeshBasicMaterial({ color: hex })),
+  ];
 }
 
 // selection visuals
@@ -511,6 +498,7 @@ ring.rotation.x = -Math.PI / 2;
 ring.visible = false;
 scene.add(ring);
 function clearHL() {
+  if (typeof TRACE !== "undefined") TRACE.unpin();
   showLL(null);
   while (hl.children.length) {
     const c = hl.children.pop();
@@ -519,7 +507,7 @@ function clearHL() {
 }
 function hlCurve(curve, color, inter, thin) {
   const m = new THREE.Mesh(
-    new THREE.TubeGeometry(
+    curve.points && !inter ? DEVICE.pipe(curve.points, thin ? 0.045 : 0.055, 7, 0xffffff) : new THREE.TubeGeometry(
       curve,
       curve.type === "LineCurve3" ? 2 : inter ? 56 : 130,
       inter ? (PLAIN ? 0.13 : 0.2) : thin ? 0.032 : 0.055,
@@ -542,7 +530,9 @@ function hlFrame(d, color) {
   f.position.copy(curPos(d));
   hl.add(f);
 }
-function setDim(on) {
-  for (const m of linkMats) m.opacity = on ? m.userData.base * 0.18 : m.userData.base;
-  for (const k in sites) if (sites[k].epLines) sites[k].epLines.material.opacity = on ? 0.1 : EP_OP;
+let dimmed = false;
+function setDim(on, passing) {
+  if (!passing) dimmed = on;
+  for (const m of linkMats) m.opacity = on ? m.userData.base * 0.14 : m.userData.base;
+  for (const k in sites) if (sites[k].epLines) sites[k].epLines.material.opacity = on ? 0.14 : 1;
 }

@@ -10,6 +10,7 @@ class Parts {
     this.pos = [];
     this.nor = [];
     this.col = [];
+    this.plugs = new Map(); // port: the vertices of its plug
     this.c = new THREE.Color();
   }
   tri(a, b, c, n, hex) {
@@ -258,17 +259,19 @@ const DEVICE = (() => {
   const plugColour = (p) => (p._link ? C[p._link.cls] : p._ep ? roleColor(p._ep.role) : 0x8fb4d0);
   const RJ = { w: 0.2, h: 0.235 },
     SF = { w: 0.265, h: 0.2 };
-  function jack(P, L, x, y, z, up, p) {
+  function jack(P, L, x, y, z, up, p, cw = RJ.w) {
     // the lamp sits on the outer edge of its row, the opening towards the middle
     const s = up ? 1 : -1;
-    P.hole(x, y - s * 0.022, z, RJ.w - 0.012, RJ.h - 0.056, 0.15, 0.125, 0.07, 0xaab6c0, 0x141b21, 0x0a0f13);
+    P.hole(x, y - s * 0.022, z, cw - 0.012, RJ.h - 0.056, Math.min(0.15, cw - 0.03), 0.125, 0.07, 0xaab6c0, 0x141b21, 0x0a0f13);
     P.plate(x, y - s * 0.022 + s * 0.076, z + 0.001, 0.06, 0.026, 0x10171c);
     P.plate(x, y - s * 0.022 - s * 0.05, z - 0.066, 0.1, 0.014, 0xc8a24a);
-    L.push({ p, x, y: y + s * 0.094, z: z + 0.004, w: 0.15, h: 0.034 });
+    L.push({ p, x, y: y + s * 0.094, z: z + 0.004, w: Math.min(0.15, cw - 0.035), h: 0.034 });
     const used = p.st === "Active" && (p._link || p._ep);
     if (used) {
       P.box(x, y - s * 0.026, z + 0.018, 0.118, 0.092, 0.1, 0xdfe9f0);
+      const from = P.pos.length / 3;
       P.box(x, y - s * 0.03, z + 0.105, 0.088, 0.07, 0.1, plugColour(p));
+      P.plugs.set(p, [from, P.pos.length / 3]);
     }
     return new THREE.Vector3(x, y - s * 0.03, z + (used ? 0.15 : 0.02));
   }
@@ -280,15 +283,17 @@ const DEVICE = (() => {
     if (used) {
       P.box(x, y - s * 0.016, z + 0.015, 0.185, 0.086, 0.11, 0x9fadb8);
       P.box(x, y - s * 0.016 + 0.052, z + 0.052, 0.12, 0.014, 0.05, 0x2f7fd0);
+      const from = P.pos.length / 3;
       P.box(x - 0.042, y - s * 0.02, z + 0.1, 0.05, 0.055, 0.08, plugColour(p));
       P.box(x + 0.042, y - s * 0.02, z + 0.1, 0.05, 0.055, 0.08, plugColour(p));
+      P.plugs.set(p, [from, P.pos.length / 3]);
     }
     return new THREE.Vector3(x, y - s * 0.02, z + (used ? 0.14 : 0.02));
   }
   /* lay the ports out in two rows, first number on top, with a gap every six columns, the way a
      front panel is numbered. Returns the width used. */
-  function group(P, L, map, list, sfp, x0, z, rows) {
-    const cw = sfp ? SF.w : RJ.w,
+  function group(P, L, map, list, sfp, x0, z, rows, width) {
+    const cw = sfp ? SF.w : width || RJ.w,
       ch = sfp ? SF.h : RJ.h;
     const cols = Math.ceil(list.length / rows),
       xOf = (c) => x0 + cw / 2 + c * cw + (sfp ? 0 : Math.floor(c / 6) * 0.05);
@@ -296,7 +301,7 @@ const DEVICE = (() => {
       const c = Math.floor(i / rows),
         up = rows === 1 || i % rows === 0,
         y = rows === 1 ? 0 : up ? ch / 2 : -ch / 2;
-      map.set(p, (sfp ? cage : jack)(P, L, xOf(c), y, z, up, p));
+      map.set(p, (sfp ? cage : jack)(P, L, xOf(c), y, z, up, p, cw));
     });
     const w = xOf(cols - 1) + cw / 2 - x0,
       H = ch * rows;
@@ -319,6 +324,15 @@ const DEVICE = (() => {
       for (let x = x0 + step / 2 + (r % 2 ? step / 2 : 0); x < x1 - step / 4; x += step) P.ring(x, y, z, 0, step * 0.36, hex, 6);
   }
 
+  /* 48 ports need a wider front than 24 to stay readable. All the racks of a site are as wide as
+     its widest switch asks for. */
+  const isCopper = (p) => !p.notOnModel && p.t !== "mgmt" && p.t !== "shared" && !/^sfp/.test(p.t || "");
+  function rackWidth(s) {
+    if (!s) return 4.3;
+    if (s.rackW == null) s.rackW = s.devices.some((o) => (o.ports || []).filter(isCopper).length > 30) ? 5.6 : 4.3;
+    return s.rackW;
+  }
+
   /* ---------------------------------------------------------------- one device */
   function build(d) {
     if (d.kind === "ext") return building(d);
@@ -327,7 +341,7 @@ const DEVICE = (() => {
     const desk = d.kind === "router" && /^ISR/.test(model), // the small branch router stands on a shelf
       modular = d.kind === "router" && !desk;
     const H = d.kind === "fw" ? 0.8 : modular ? 0.92 : desk ? 0.56 : 0.64,
-      W = desk ? 3.1 : 4.3,
+      W = desk ? 3.1 : d.kind === "ctrl" || d.kind === "ghost" ? 4.3 : rackWidth(d.site),
       D = desk ? 1.9 : 2.5;
     const zf = D / 2, // the front plane
       P = new Parts(),
@@ -409,7 +423,11 @@ const DEVICE = (() => {
       vents(P, x + bay * 0.62, x + bay - 0.06, 0.05, 0.38, zf + 0.0195, 0x0c151c);
       x += bay;
     }
-    if (rj.length) x += group(P, L, at, rj, false, x, z, rows(rj.length)) + 0.1;
+    // the sockets get narrower only when they would not fit beside the uplinks
+    const nc = Math.ceil(rj.length / rows(rj.length)),
+      free = room - x - (sf.length ? widthOf(sf.length, true, rows(sf.length)) + 0.2 : 0) - Math.floor((nc - 1) / 6) * 0.05,
+      pitch = nc ? Math.min(RJ.w, free / nc) : RJ.w;
+    if (rj.length) x += group(P, L, at, rj, false, x, z, rows(rj.length), pitch) + 0.1;
     if (sf.length) {
       const w = widthOf(sf.length, true, rows(sf.length));
       const sx = Math.max(x, d.kind === "fw" || desk ? x : room - w - 0.02);
@@ -495,8 +513,8 @@ const DEVICE = (() => {
     }
     d.body = shell;
     d.model = g;
-    d.dim = { W, H, D, desk, rack: d.kind !== "ghost" && d.kind !== "ctrl" };
-    d._dev = { L, leds, parts, sign, at, look: "up", oper: null };
+    d.dim = { W, H, D, desk, pitch, rack: d.kind !== "ghost" && d.kind !== "ctrl" };
+    d._dev = { L, leds, parts, sign, at, plugs: P.plugs, look: "up", oper: null };
     paint(d);
     return g;
   }
@@ -567,6 +585,42 @@ const DEVICE = (() => {
     return new THREE.Vector3(0, 0, -d.dim.D / 2 - 0.04);
   }
 
+  // the port a cable end is recorded on
+  function portOf(d, name) {
+    const want = portKey(String(name || "").replace(" (SFP)", ""));
+    return (d.ports || []).find((p) => portKey(p.p) === want) || { p: name, st: "Active" };
+  }
+  const mouth = (d, p) => {
+    const q = d._dev && d._dev.at.get(p);
+    return q ? q.clone() : portAt(d, p.p);
+  };
+  // the plug in a port takes the colour of its cable
+  function plug(d, p, hex) {
+    const r = d._dev && d._dev.plugs && d._dev.plugs.get(p);
+    if (!r) return;
+    const a = d._dev.parts.geometry.attributes.color,
+      c = new THREE.Color(hex);
+    for (let i = r[0]; i < r[1]; i++) a.setXYZ(i, c.r, c.g, c.b);
+    a.needsUpdate = true;
+  }
+  /* the port under a ray, for the pointer: the panel is a flat plane in front of the device */
+  function portUnder(d, ray) {
+    if (!d._dev || !d.dim || mode === "logical") return null;
+    const z = d.pos.z + d.dim.D / 2 + 0.12,
+      k = (z - ray.origin.z) / ray.direction.z;
+    if (!(k > 0)) return null;
+    const x = ray.origin.x + ray.direction.x * k - d.pos.x,
+      y = ray.origin.y + ray.direction.y * k - d.pos.y;
+    let best = null,
+      far = 0.15;
+    for (const [p, q] of d._dev.at) {
+      if (q.z < 0) continue;
+      const m = Math.max(Math.abs(q.x - x), Math.abs(q.y - y));
+      if (m < far) (far = m), (best = p);
+    }
+    return best;
+  }
+
   /* ---------------------------------------------------------------- lights */
   const col = new THREE.Color();
   function stateOf(d, q) {
@@ -628,14 +682,18 @@ const DEVICE = (() => {
       if (d._dev.leds) d._dev.leds.visible = near;
       if (d.kind !== "ext") d._dev.parts.visible = near;
     }
+    for (const k in sites) {
+      const s = sites[k];
+      if (s.epLines) s.epLines.visible = s.epOn !== false && camera.position.distanceTo(s.center) < 125;
+    }
   }
 
   /* ---------------------------------------------------------------- racks and cables */
   const steel = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.4 });
   // an open four-post rack around one column of devices; y is the height of each device
-  function rack(x, z, top, shelves) {
+  function rack(x, z, top, shelves, width) {
     const P = new Parts(),
-      w = 2.32,
+      w = width / 2 + 0.17,
       f = 1.17,
       b = -1.3,
       post = 0xb9cad7,
@@ -651,9 +709,6 @@ const DEVICE = (() => {
       for (const pz of [f, b]) P.box(0, y, pz, w * 2 + 0.15, 0.14, 0.13, post);
       for (const sx of [-1, 1]) P.box(sx * w, y, (f + b) / 2, 0.15, 0.14, f - b, post);
     }
-    // cable hooks down both sides
-    for (const sx of [-1, 1])
-      for (let y = 0.95; y < top; y += 1.28) P.box(sx * (w + 0.2), y, f + 0.05, 0.28, 0.035, 0.035, hole).box(sx * (w + 0.33), y, f + 0.22, 0.03, 0.035, 0.36, hole).box(sx * (w + 0.2), y, f + 0.4, 0.28, 0.035, 0.035, hole);
     for (const s of shelves) P.box(0, s, -0.1, w * 2 - 0.14, 0.05, 2.35, 0xb7c6d2);
     const m = new THREE.Mesh(P.build(), steel);
     m.position.set(x, 0, z);
@@ -688,6 +743,66 @@ const DEVICE = (() => {
     return m;
   }
 
+  // the board the host cables are spread on, under the racks
+  function board(b) {
+    const P = new Parts(),
+      w = b.x1 - b.x0,
+      h = b.y1 - b.y0,
+      x = (b.x0 + b.x1) / 2,
+      y = (b.y0 + b.y1) / 2;
+    P.box(x, y, b.z - 0.03, w, h, 0.04, 0xf4f8fb);
+    for (const s of [-1, 1]) {
+      P.box(x, y + (s * h) / 2, b.z - 0.02, w + 0.1, 0.05, 0.09, 0xb9cad7);
+      P.box(x + (s * w) / 2, y / 2 + b.y1 / 2 - h / 4, b.z - 0.02, 0.06, b.y1 - 0.1, 0.09, 0xb9cad7);
+    }
+    const m = new THREE.Mesh(P.build(), steel);
+    m.receiveShadow = false;
+    m.castShadow = true;
+    return m;
+  }
+  /* a round cable through a list of points. Many cables can go in one mesh: into is where to add. */
+  function pipe(pts, r, sides, hex, into) {
+    const o = into || { pos: [], nor: [], col: [], idx: [] },
+      c = new THREE.Color(hex),
+      T = new THREE.Vector3(),
+      N = new THREE.Vector3(),
+      B = new THREE.Vector3(),
+      last = new THREE.Vector3();
+    const from = o.pos.length / 3;
+    pts.forEach((p, i) => {
+      T.copy(pts[Math.min(i + 1, pts.length - 1)]).sub(pts[Math.max(i - 1, 0)]).normalize();
+      if (!i) N.set(Math.abs(T.x) < 0.8 ? 1 : 0, Math.abs(T.x) < 0.8 ? 0 : 1, 0);
+      else N.copy(last);
+      N.addScaledVector(T, -N.dot(T)).normalize();
+      last.copy(N);
+      B.crossVectors(T, N);
+      for (let k = 0; k < sides; k++) {
+        const a = (k / sides) * Math.PI * 2,
+          x = Math.cos(a),
+          y = Math.sin(a),
+          nx = N.x * x + B.x * y,
+          ny = N.y * x + B.y * y,
+          nz = N.z * x + B.z * y;
+        o.pos.push(p.x + nx * r, p.y + ny * r, p.z + nz * r);
+        o.nor.push(nx, ny, nz);
+        o.col.push(c.r, c.g, c.b);
+        if (i) {
+          const q = from + i * sides + k,
+            w = from + i * sides + ((k + 1) % sides);
+          o.idx.push(q - sides, w - sides, q, w - sides, w, q);
+        }
+      }
+    });
+    return into ? [from, o.pos.length / 3] : tube(o);
+  }
+  function tube(o) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(o.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(o.nor, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(o.col, 3));
+    g.setIndex(o.idx);
+    return g;
+  }
   /* corners of a cable run, rounded, as a curve with a steady speed along it */
   function bend(pts, r) {
     const out = [pts[0]];
@@ -716,7 +831,7 @@ const DEVICE = (() => {
       k = i % 7;
     // the side lane: next to the rack for one rack, the space between two racks for a pair
     const lane = same
-      ? L.a.pos.x + (a.x + b.x < 1 ? -1 : 1) * (2.5 + (i % 5) * 0.045)
+      ? L.a.pos.x + (a.x + b.x < 1 ? -1 : 1) * (rackWidth(L.a.site) / 2 + 0.35 + (i % 5) * 0.045)
       : (L.a.pos.x + L.b.pos.x) / 2 + (k - 3) * 0.05;
     const leg = (d, p, P) => {
       if (p.z < 0) {
@@ -730,7 +845,7 @@ const DEVICE = (() => {
     return along(bend([...leg(L.a, a, A), ...leg(L.b, b, B).reverse()], 0.16));
   }
 
-  return { build, frame, layers, floor, paint, look, blink, lod, portAt, rack, cord, bend, along };
+  return { build, rackWidth, frame, layers, floor, board, pipe, tube, paint, plug, look, blink, lod, portAt, portOf, portUnder, mouth, rack, cord, bend, along, Parts };
 })();
 
 /* ------------------------------------------------------------------ hosts */

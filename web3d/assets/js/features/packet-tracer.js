@@ -364,7 +364,7 @@ const PT = (() => {
 
   /* a click on the chart chooses an end while the tracer is picking */
   const _select0 = select;
-  select = function (o) {
+  select = function (o, opts) {
     if (T.picking) {
       const e = epOf(o);
       if (e) {
@@ -385,7 +385,7 @@ const PT = (() => {
         return;
       }
     }
-    _select0(o);
+    _select0(o, opts);
   };
 
   function runTracer() {

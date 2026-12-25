@@ -271,6 +271,16 @@ function endPos(step) {
 function drawPlan(inc) {
   const steps = (inc.plan && inc.plan.steps) || [];
   const count = new Map();
+  const laid =
+    mode === "logical"
+      ? new Map()
+      : moveCurves(
+          steps.map((s) => {
+            const to = devs[s.to_dev],
+              from = devs[s.from_dev];
+            return to ? { to, port: DEVICE.portOf(to, s.to_port), host: from && from.site.epMap[s.peer], peer: devs[s.peer], peerPort: s.peer_port } : { to: {} };
+          })
+        );
   steps.forEach((s, i) => {
     const st = (inc.steps[i] && inc.steps[i].state) || "pending";
     const to = devs[s.to_dev],
@@ -284,19 +294,9 @@ function drawPlan(inc) {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y = Math.max(a.y, b.y) + 6 + a.distanceTo(b) * 0.22;
       curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-    } else curve = D2 && D2.site === to.site ? siteCurve(D2, to) : new THREE.LineCurve3(a, b);
-    LV.plan.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(curve, curve.type === "LineCurve3" ? 2 : 48, 0.12, 6, false),
-        new THREE.MeshBasicMaterial({
-          color: LC[st] || LC.pending,
-          transparent: true,
-          opacity: 0.95,
-          depthWrite: false,
-        })
-      )
-    );
-    const L = addLabel("lb-step " + st, String(i + 1), curve.getPoint(0.5), LC[st] || LC.pending, () =>
+    } else curve = laid.get(i) || (D2 && D2.site === to.site ? siteCurve(D2, to) : new THREE.LineCurve3(a, b));
+    LV.plan.add(...moveMeshes(curve, LC[st] || LC.pending));
+    const L = addLabel("lb-step " + st, String(i + 1), curve.getPointAt(0.5), LC[st] || LC.pending, () =>
       showIncident(inc.id, i)
     );
     LV.planLabels.push(L);
@@ -350,6 +350,8 @@ function showIncident(id, focusStep, refresh) {
     clearHL();
     current = null;
     ring.visible = false;
+    // the cables to move stand out from the ones that stay
+    setDim(!!(inc.plan && inc.plan.steps && inc.plan.steps.length));
   }
   LV.incId = id;
   panel.classList.add("open");
@@ -480,7 +482,7 @@ renderDevice = function (d) {
     ["Memory", x.mem != null ? x.mem + "%" : ""],
     ["Uptime", fmtUp(x.uptime)],
     ["SNMP", x.snmp_ok ? `OK · ${x.ports_matched || 0} ports matched` : x.snmp ? x.snmp_error || "no reply" : "not set"],
-    ["HA", x.ha_members ? `${x.ha_members.join(", ")}${x.ha_sync === false ? " · out of sync" : ""}` : ""],
+    ["HA", x.ha_members ? `${x.ha_members} member${x.ha_members === 1 ? "" : "s"}${x.ha_sync === false ? " · out of sync" : ""}` : ""],
     ["Last seen", x.last_seen ? ago(x.last_seen) + " ago" : ""],
   ].filter((r) => r[1]);
   const demo = LV.st.demo && LV.me && LV.me.role === "admin" && !d.ghost;

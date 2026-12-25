@@ -5,7 +5,7 @@
 let mode = "physical";
 const MODE_TXT = {
   physical:
-    "<b>Physical.</b> Every cable from the port mapping. Drag to orbit, scroll to zoom, click a device or a cable.",
+    "<b>Physical.</b> Every cable from the port mapping. Drag to orbit, scroll to zoom, point at a cable or a port to follow it.",
   logical:
     "<b>Logical connections.</b> Stacks and HA pairs are one node. Yellow is VPN 0 transport, green VPN 1 service, purple VPN 500 management, teal the OSPF underlay. Click a line or a device to read its VLANs and subnets.",
   failure:
@@ -59,6 +59,7 @@ function setMode(m) {
     const s = sites[k];
     const ep = phys || k === "X-T6";
     if (s.im) s.im.visible = ep;
+    s.epOn = ep;
     if (s.epLines) s.epLines.visible = ep;
     s.rackG.visible = phys;
     const L = LSITE[k],
@@ -106,18 +107,29 @@ function setMode(m) {
   globalLL.forEach((l) => (l.show = m === "logical"));
   $("#hint").innerHTML = MODE_TXT[m];
   $("#hint").style.opacity = 1;
-  $("#legT").textContent = LEG[m][0];
-  $("#leg").innerHTML = LEG[m][1]
-    .map(
-      ([c, t]) => `<li style="--c:${c.startsWith("--") ? "var(" + c + ")" : c}"><i></i>${t}</li>`
-    )
-    .join("");
+  drawLegend();
   $("#tBackup").style.display = m === "physical" ? "" : "none";
   labelsDirty = true;
   clearHL();
   syncDock();
   // the console's change set is painted on whichever view is on screen, logical included
   if (typeof applySim === "function") applySim();
+}
+/* the key to the colours. With a colour for each cable, the types that only run inside a site have
+   no colour of their own to explain */
+const wanTypes = new Set(links.filter((l) => l.inter && !l.backup).map((l) => l.cls));
+function drawLegend() {
+  const m = mode === "map" ? "physical" : mode,
+    each = m === "physical" && CABLING.by() === "each";
+  $("#legT").textContent = LEG[m][0];
+  $("#leg").innerHTML =
+    LEG[m][1]
+      .filter(([c]) => !each || (c.startsWith("--") && wanTypes.has(c.slice(2))))
+      .map(([c, t]) => `<li style="--c:${c.startsWith("--") ? "var(" + c + ")" : c}"><i></i>${t}</li>`)
+      .join("") + (each ? `<li class="each"><i></i>Inside a site, each cable</li>` : "");
+  $("#hue").style.display = m === "logical" ? "none" : "";
+  document.querySelectorAll("[data-hue]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.hue === CABLING.by()));
+  syncDock();
 }
 // the legend dock changes height with the view (and with the window): the sites rail
 // is sized from it so the two cards never overlap

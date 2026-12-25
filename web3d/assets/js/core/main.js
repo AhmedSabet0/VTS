@@ -52,16 +52,17 @@ function bandCentre() {
 }
 
 const v = new THREE.Vector3();
-/* A handful of points off each model, enough to know where the model really is
-   on screen: its bounding box is far taller than a router looks, and a label
-   pushed away by it would end up nowhere near the device it names. */
+/* The box a device takes up on screen, for placing its label. In the physical view the cables that
+   climb beside an outer rack belong to it, so that no label covers them. */
 function modelPoints(d) {
-  if (d._pts) return d._pts;
-  // the box the model stands in is as wide and as tall as the model, so its corners say enough
-  const pts = [];
-  for (let i = 0; i < d.mesh.geometry.attributes.position.count; i++) pts.push({ o: d.mesh, i });
-  d._pts = pts;
-  return pts;
+  const { W, H, D } = d.dim,
+    side = (mode === "physical" || mode === "failure") && d.site.gutter && d.dim.rack;
+  const last = side && Math.max(...d.site.devices.map((o) => (o.dim.rack ? o.col : 0)));
+  const x0 = -W / 2 - 0.3 - (side && d.col === 0 ? d.site.gutter[0] : 0),
+    x1 = W / 2 + 0.3 + (side && d.col === last ? d.site.gutter[1] : 0);
+  const out = [];
+  for (const x of [x0, x1]) for (const y of [-H / 2, H / 2]) for (const z of [-D / 2, D / 2]) out.push([x, y, z]);
+  return out;
 }
 /* A computer without a graphics card draws every frame on the processor. When the frames come too
    slowly, give up the shadows first and then the extra sharpness of a dense screen. */
@@ -150,11 +151,12 @@ function frame(now) {
   DEVICE.blink(nearSite, dt);
   if (flowRun) tickFlow(dt);
   if (window.PT) PT.tick(dt);
+  TRACE.tick(dt);
 
   // move the HTML labels to where their 3D point lands on screen
   const w = innerWidth,
     h = innerHeight;
-  const taken = [];
+  const taken = TRACE.boxes(); // the names at the ends of a traced cable go first
   const hud = typeof MAP !== "undefined" && MAP && MAP.hudBoxes ? MAP.hudBoxes() : [];
   /* The models of the site on screen, as boxes: a label names a device, so it
      belongs next to that device and never on top of another one. The box is
@@ -173,9 +175,7 @@ function frame(now) {
         x1 = -1e9,
         y1 = -1e9;
       for (const p of pts) {
-        q.fromBufferAttribute(p.o.geometry.attributes.position, p.i)
-          .applyMatrix4(p.o.matrixWorld)
-          .project(camera);
+        q.set(p[0], p[1], p[2]).applyMatrix4(d.mesh.matrixWorld).project(camera);
         if (q.z >= 1) continue;
         const sx = ((q.x + 1) / 2) * w,
           sy = ((1 - q.y) / 2) * h;
@@ -201,8 +201,8 @@ function frame(now) {
   }
   /* The tower's own place in the band, read off the projection: the projection
      shift cancels out of this, so it settles in a single frame and never fights
-     the camera tween. Roomy windows keep the framing they always had. */
-  if (models.length && innerWidth <= 1400 && document.body.classList.contains("is-site"))
+     the camera tween. */
+  if (models.length && document.body.classList.contains("is-site"))
     towerAdj = siteX + viewOffset - bandCentre() - baseOffset();
   else towerAdj = 0;
   const ownBox = (L) => {
@@ -213,7 +213,7 @@ function frame(now) {
   const ox0 = (r, q) => Math.min(r[2], q[2]) > Math.max(r[0], q[0]),
     oy0 = (r, q) => Math.min(r[3], q[3]) > Math.max(r[1], q[1]);
   // how badly a box sits on something it must not cover; 0 means clear
-  const cost = (r) => {
+  const cost = (r, lid) => {
     let c = 0;
     const add = (q, gap) => {
       const ox = Math.min(r[2], q[2]) - Math.max(r[0], q[0]),
@@ -227,7 +227,7 @@ function frame(now) {
     for (const q of hud) if (ox0(r, q) && oy0(r, q)) c += 1e6;
     // its own model counts too: a pill pushed in from the edge of the view
     // must not end up sitting on the device it names
-    for (const m of models) add(m.r, 4);
+    if (!lid) for (const m of models) add(m.r, 4);
     return c;
   };
   /* Where a label can stand. Every device gets its label beside the model, on
@@ -245,6 +245,15 @@ function frame(now) {
     const lw = L.w,
       lh = L.h,
       out = [];
+    // three racks side by side: the middle one has no free side, so there every name lies on the
+    // lid of its device, where it hides no cable
+    if (L.dev && own && L.lid)
+      return [
+        { r: [px - lw / 2, own[1] + 2, px + lw / 2, own[1] + 2 + lh], lid: true, tf: `translate(${(px - lw / 2).toFixed(1)}px,${(own[1] + 2).toFixed(1)}px)` },
+        ...sides(),
+      ];
+    return sides();
+    function sides() {
     const cx = (l) => Math.min(Math.max(l, 8), Math.max(8, w - lw - 8)),
       cy = (t) => Math.min(Math.max(t, 8), Math.max(8, h - lh - 8));
     const at = (l, t, s) => out.push({ l: cx(l), t: cy(t), s });
@@ -272,11 +281,12 @@ function frame(now) {
       r: [c.l, c.t, c.l + lw, c.t + lh],
       tf: `translate(${c.l.toFixed(1)}px,${c.t.toFixed(1)}px)`,
     }));
+    }
   };
   // which labels are on screen this frame
   const shown = [];
   for (const L of labelList) {
-    if (!L.show || L.isoHide) {
+    if (!L.show || L.isoHide || (L.dev && TRACE.names(L.dev))) {
       if (L.vis) {
         L.el.style.display = "none";
         L.vis = false;
@@ -292,6 +302,8 @@ function frame(now) {
       continue;
     }
     if (L.el.style.display === "none") L.el.style.display = "";
+    const lid = !!L.dev && (mode === "physical" || mode === "failure") && (L.dev.site.racks > 2 || innerWidth <= 860);
+    if (lid !== L.lid) L.el.classList.toggle("on-lid", (L.lid = lid));
     shown.push({ L, px: ((v.x + 1) / 2) * w, py: ((1 - v.y) / 2) * h });
   }
   // measure them all at once: a label whose text was rewritten is placed with
@@ -309,7 +321,7 @@ function frame(now) {
     let best = null,
       bestCost = Infinity;
     for (const c of spots(L, s.px, s.py, own, s.px >= siteX)) {
-      const k = cost(c.r);
+      const k = cost(c.r, c.lid);
       if (k < bestCost) {
         bestCost = k;
         best = c;

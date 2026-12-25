@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.4.0, 2026-12-26
+- **Cables can be followed.** They used to share the side of the rack, all in the colour of their type. Now every cable has a track of its own, the way tracks run on a circuit board: down from its port, along the gap under the device, up its own lane beside or between the racks. Host cables fan out over a board under the racks and come down beside their host. The gaps, the lanes and the board are as large as the number of cables needs.
+- **Every cable has its own colour**, different from the ones next to it, and its plugs have the same colour. Red is not used, since it means down. **Colour: Each cable / By type** under Links switches back to colours by type; the choice is remembered.
+- **Pointing at a cable, a port on the metal, a host or a row in the sheet lights that cable from end to end**: the others step back, dots run along it, and both ends are named with their ports. A click keeps it lit. On a phone, tap it.
+- The sheet of a site has a new list, **Cables in this site**, with the two ends of each.
+- Host cables are drawn as cables, not as hairlines, and hosts stand in the order of their switch ports, so that fewer cables cross.
+- With three racks, or on a phone, the names of the devices lie on their lids, where they hide no cable.
+- A click on a cable or a port no longer moves the camera.
+- The cable moves of a failure test and of a live incident run the same way, each to its own backup port.
+- **The Ismailia DC access switches are C9300-48T**, as their running config, CDP and the physical drawing say. The catalogue had them as 24T, from the logical drawing, so ports 25 to 48 were marked "not on this model".
+- Fixed: the sheet of a firewall that reports HA members did not open. Inside a site, the cable plan of an incident showed its numbers but not its cables. A port picked in the sheet lost its mark at the next live update.
+- New files: `web3d/assets/js/scene/cabling.js`, `web3d/assets/js/features/cable-trace.js`, `web3d/assets/css/components/cables.css`. No change to the database, the settings or the API.
+
 ## 4.3.0, 2026-12-25
 - **Routers, switches and firewalls look like equipment**, in place of the cylinder and the plain boxes: a metal chassis with rack ears, vents, fans and power supplies, and a front panel built from the hardware catalogue, so a C9300-24T has its 24 sockets and its uplink module, a C8300 its six ports and two module bays, an ISR1100X stands on a shelf. The shapes are NetTwin's own; no maker's logo or product design is copied.
 - Every port has a lamp: green in use, amber reserved for backup, red when it is down or shut in the console, dark when free. Lamps of live ports flicker. A device that is down turns red with its lamps out; one that cannot be reached is see-through.

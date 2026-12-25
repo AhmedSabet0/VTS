@@ -7199,7 +7199,7 @@
    "site": "DC-ISMAILIA",
    "kind": "switch",
    "ip": "100.125.0.3",
-   "model": "A-SW Stack (SW01+SW02) C9300-24T-E",
+   "model": "A-SW Stack (SW01+SW02) C9300-48T-E",
    "stack_member": 1,
    "ha_secondary": false,
    "ports": [

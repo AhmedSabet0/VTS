@@ -23,6 +23,14 @@ function hit(ev) {
   const hs = ray.intersectObjects(pick.filter(shown), false);
   let siteHit = null,
     linkHit = null;
+  // a port first, then the cable next to the pointer unless a device stands in front of it
+  const body = hs.find((h) => h.object.userData.eps || (h.object.userData.obj && h.object.userData.obj.net)),
+    dev = body && body.object.userData.obj,
+    p = dev && DEVICE.portUnder(dev, ray.ray);
+  if (p && p.st === "Active" && (p._cable || p._link || p._ep)) return { isPort: true, d: dev, p };
+  const near = TRACE.at(ev.clientX, ev.clientY, ev.pointerType === "touch" ? 16 : 7);
+  if (near && (!body || near.depth < body.distance + 0.6)) return near.c.L || near.c;
+  if (p) return { isPort: true, d: dev, p };
   for (const h of hs) {
     if (h.object.isInstancedMesh)
       return h.object.userData.eps[h.instanceId];
@@ -40,6 +48,13 @@ function linkTip(L) {
   if (L.logical) return (LINKTXT[L.cls] || ["Link"])[0];
   return (L.pa || "") + " ↔ " + (L.pb || "");
 }
+// what a port is for, in one line
+function portTip(p, far) {
+  const L = p._link,
+    peer = L ? (L.a.ports && L.a.ports.includes(p) ? [L.b, L.pb] : [L.a, L.pa]) : null;
+  const to = !far ? "" : peer ? "to " + shortName(peer[0]) + " " + (peer[1] || "") : p._ep ? "to " + p._ep.name : "";
+  return [to || (far ? p.st : ""), p.vlan != null ? "VLAN " + p.vlan : "", p.label || ""].filter(Boolean).join(" · ") || "Cable";
+}
 let down = null;
 cvs.addEventListener("pointerdown", (ev) => {
   down = [ev.clientX, ev.clientY];
@@ -51,7 +66,14 @@ cvs.addEventListener("pointerup", (ev) => {
   down = null;
   if (moved > 6) return;
   const o = hit(ev);
-  if (o) select(o);
+  if (!o) return;
+  if (o.pts) return selectCable(o);
+  if (o.isPort) {
+    if (mode === "failure") return select(o.d);
+    select(o.d, { stay: true });
+    return highlightPort(o.d, o.d.ports.indexOf(o.p));
+  }
+  select(o, { stay: !!o.cable });
 });
 cvs.addEventListener("pointermove", (ev) => {
   if (ev.pointerType === "touch" || down) {
@@ -59,6 +81,8 @@ cvs.addEventListener("pointermove", (ev) => {
     return;
   }
   const o = hit(ev);
+  if (mode === "physical")
+    TRACE.hover(!o ? null : o.pts ? [o] : o.isPort ? [o.p._cable] : o.cable ? [o.cable] : o.conns ? cablesOf(o) : null);
   cvs.style.cursor = o ? "pointer" : "grab";
   if (!o) {
     tip.style.display = "none";
@@ -66,6 +90,10 @@ cvs.addEventListener("pointermove", (ev) => {
   }
   tip.innerHTML = o.mapSite
     ? `<b>${esc(o.s.title)}</b><br><span>${o.s.devices.length} network devices · ${o.s.endpoints.length} hosts · click to zoom in</span>`
+    : o.pts
+      ? `<b>${esc(shortName(o.a))} ${esc(o.pa.p)} ↔ ${esc(o.host.name)}</b><br><span>${esc(portTip(o.pa))}</span>`
+    : o.isPort
+      ? `<b>${esc(shortName(o.d))} ${esc(o.p.p)}</b><br><span>${esc(portTip(o.p, true))}</span>`
     : o.isLink
       ? `<b>${esc(shortName(o.a))} ↔ ${esc(shortName(o.b))}</b><span>${esc(linkTip(o))}</span>`
       : o.devices
@@ -75,7 +103,10 @@ cvs.addEventListener("pointermove", (ev) => {
   tip.style.left = Math.min(ev.clientX + 14, innerWidth - 290) + "px";
   tip.style.top = ev.clientY + 16 + "px";
 });
-cvs.addEventListener("pointerleave", () => (tip.style.display = "none"));
+cvs.addEventListener("pointerleave", () => {
+  tip.style.display = "none";
+  TRACE.hover(null);
+});
 cvs.addEventListener(
   "wheel",
   () => {

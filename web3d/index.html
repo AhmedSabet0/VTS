@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="assets/css/components/live.css" />
     <link rel="stylesheet" href="assets/css/themes/pro.css" />
     <link rel="stylesheet" href="assets/css/components/map.css" />
+    <link rel="stylesheet" href="assets/css/components/cables.css" />
     <link rel="stylesheet" href="assets/css/components/tracer.css" />
     <link rel="stylesheet" href="assets/css/components/sim.css" />
   </head>
@@ -67,6 +68,11 @@
         <li style="--c: var(--canal)"><i></i>Underlay</li>
         <li style="--c: #8fb4e8"><i></i>Trunk / LAN</li>
       </ul>
+      <div id="hue" role="group" aria-label="Cable colours inside a site">
+        <span>Colour</span>
+        <button type="button" data-hue="each">Each cable</button>
+        <button type="button" data-hue="type">By type</button>
+      </div>
       <div class="tg">
         <button class="chip" id="tBackup" type="button" aria-pressed="false">Backup paths</button>
         <button class="chip" id="tSpin" type="button" aria-pressed="true">Orbit</button>
@@ -101,12 +107,14 @@
     <script src="assets/js/model/logical-design.js"></script>
     <script src="assets/js/sim/icons.js"></script>
     <script src="assets/js/scene/devices.js"></script>
+    <script src="assets/js/scene/cabling.js"></script>
     <script src="assets/js/scene/scene.js"></script>
     <script src="assets/js/scene/logical-layer.js"></script>
     <script src="assets/js/scene/camera.js"></script>
     <script src="assets/js/ui/inspector.js"></script>
     <script src="assets/js/ui/link-inspector.js"></script>
     <script src="assets/js/features/views-and-flows.js"></script>
+    <script src="assets/js/features/cable-trace.js"></script>
     <script src="assets/js/features/path-finder.js"></script>
     <script src="assets/js/features/failure-test.js"></script>
     <script src="/static/sim-session.js"></script>
