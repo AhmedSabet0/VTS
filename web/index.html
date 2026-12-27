@@ -38,6 +38,19 @@
 <div id="drawer" class="drawer hidden"></div>
 <div id="modal" class="modal hidden"><div class="modal-card" id="modalCard"></div></div>
 <div id="toast" class="toast hidden"></div>
+<script>
+// never an empty screen without a word: if nothing has come up by now, say so
+setTimeout(function () {
+  var up = ["login", "app"].some(function (id) { return !document.getElementById(id).classList.contains("hidden"); });
+  if (up) return;
+  var p = document.createElement("p");
+  p.id = "notUp";
+  p.setAttribute("role", "alert");
+  p.style.cssText = "margin:18vh auto 0;max-width:460px;padding:18px 22px;background:#fff;color:#12303f;border:1px solid #a9c9de;border-radius:8px;font:16px/1.6 system-ui,sans-serif";
+  p.textContent = "NetTwin did not start in this browser. Press Ctrl+F5 to load it again. If this stays, check the server with: docker compose logs --tail 50 app";
+  document.body.prepend(p);
+}, 10000);
+</script>
 
 <script src="/static/shell.js"></script>
 <script src="/static/zabbix.js"></script>

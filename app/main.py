@@ -2,9 +2,12 @@
 
 import asyncio
 import datetime as dt
+import functools
+import hashlib
 import json
 import logging
 import os
+import re
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -1008,13 +1011,39 @@ async def healthz():
     return {"ok": True, "version": STATE.version}
 
 
-@app.get("/")
-async def index():
-    return FileResponse(os.path.join(config.WEB_DIR, "index.html"), headers={"Cache-Control": "no-cache"})
-
-
 # The 3D chart holds the whole network (IPs, ports, cables), so it is served only after login.
 WEB3D = os.path.realpath(os.path.join(config.WEB_DIR, "..", "web3d"))
+
+
+@functools.lru_cache(maxsize=1)
+def build_id():
+    """A short name for the scripts and styles of this version."""
+    h = hashlib.sha256()
+    for root in (os.path.realpath(config.WEB_DIR), WEB3D):
+        for d, dirs, files in os.walk(root):
+            dirs.sort()
+            for f in sorted(files):
+                if f.endswith((".js", ".css")):
+                    with open(os.path.join(d, f), "rb") as fh:
+                        h.update(f.encode() + fh.read())
+    return h.hexdigest()[:10]
+
+
+def page(path):
+    """A start page, with the version in the address of every script and style it loads.
+
+    Versions before 4.1 sent these files with no caching rule, and browsers kept them. After an
+    upgrade such a browser ran the new page with the old scripts, which is an empty screen. An
+    address it has never seen cannot come from its cache."""
+    with open(path, encoding="utf-8") as f:
+        html = f.read()
+    html = re.sub(r'((?:src|href)="(?!https?:)[^"?]+\.(?:js|css))"', rf'\1?v={build_id()}"', html)
+    return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/")
+async def index():
+    return page(os.path.join(config.WEB_DIR, "index.html"))
 
 
 @app.get("/3d")
@@ -1033,6 +1062,8 @@ async def three_d(path: str, request: Request):
     f = os.path.realpath(os.path.join(WEB3D, path or "index.html"))
     if not f.startswith(WEB3D + os.sep) or not os.path.isfile(f):
         raise HTTPException(404, "Not found")
+    if f == os.path.join(WEB3D, "index.html"):
+        return page(f)
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
 

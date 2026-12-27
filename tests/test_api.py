@@ -89,6 +89,18 @@ async def main():
             assert (await c.get("/api/me")).status_code == 200, "not required: the last policy keeps working offline"
             print("remote password: ok")
 
+            # an upgrade must not mix with what a browser kept from an older version: every script and
+            # style of both pages carries the version in its address, and is there
+            import re
+            for path in ("/", "/3d/"):
+                r = await c.get(path)
+                assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+                links = re.findall(r'(?:src|href)="([^"]+\.(?:js|css)[^"]*)"', r.text)
+                assert len(links) > 6 and all(x.endswith("?v=" + m.build_id()) for x in links), [x for x in links if "?v=" not in x]
+                for x in links:
+                    assert (await c.get(x if x.startswith("/") else path + x)).status_code == 200, x
+            print("versioned pages: ok")
+
             ip = m.topo.TOPO.hosts[0]["ip"]
             r = await c.post("/api/tools/ping", json={"ip": ip})
             assert r.status_code == 200 and r.json()["demo"] is True, r.text

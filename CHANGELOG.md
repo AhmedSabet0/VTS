@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.5.1, 2026-12-27
+- Fixed: an empty dark screen after an upgrade from a version before 4.1. Those versions sent scripts and styles with no caching rule, so a browser that had opened one kept the old files and ran the new page with them. Every script and style now carries the version in its address, on both pages, so an upgrade needs no Ctrl+F5.
+- If the start page still does not come up within 10 seconds, it says so and what to do.
+
 ## 4.5.0, 2026-12-26
 - **Zabbix.** NetTwin reads the risks of a Zabbix server (6.0 or later) over its API and shows them where they are. While nothing is wrong, nothing is on the screen. A problem of severity Average or higher puts a red sign on its device or host, on its site and on the map, and opens a popup on whichever page is open: what, where, since when, with **Show it** and **Acknowledge**. A popup that was closed stays closed; the mark stays until Zabbix says the problem is over, and then the popup says Resolved.
 - Hosts of Zabbix are tied to devices by address, then by name. The new **Zabbix** page lists the open risks and every tie, and an admin can put a wrong one right. A name that exists at several sites ties to none of them.
