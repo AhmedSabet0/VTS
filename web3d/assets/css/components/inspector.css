@@ -280,7 +280,7 @@ button.dst:hover {
 .bkp .tbl { width: 100%; table-layout: fixed; }
 .bkp .tbl th:first-child { width: 86px; }
 .bkp .tbl td, .bkp .tbl td:nth-child(2) { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
-.bkp .tbl td:first-child { white-space: nowrap; }
+.bkp .tbl td:first-child button { max-width: 100%; text-align: left; }
 .bkp .tbl small { display: block; color: var(--nt-text-2); font: 400 12px/1.4 var(--nt-sans); }
 .bkp .tbl button {
   padding: 2px 7px;
