@@ -131,12 +131,6 @@ document.addEventListener("pointerdown", (ev) => {
   if (!ev.target.closest("#search")) res.style.display = "none";
 });
 
-let backupOn = false;
-$("#tBackup").addEventListener("click", (ev) => {
-  backupOn = !backupOn;
-  backupGroup.visible = backupOn && mode === "physical";
-  ev.currentTarget.setAttribute("aria-pressed", backupOn);
-});
 document.querySelectorAll("[data-mode]").forEach((b) =>
   b.addEventListener("click", () => {
     const m = b.dataset.mode;

@@ -79,7 +79,6 @@ function setMode(m) {
     sub.textContent = t;
   }
   for (const L of links) if (!L.backup) L.obj.visible = phys;
-  backupGroup.visible = (m === "physical" && backupOn) || m === "failure";
   logicG.visible = m === "logical";
   for (const n in devs) {
     const d = devs[n];
@@ -108,7 +107,6 @@ function setMode(m) {
   $("#hint").innerHTML = MODE_TXT[m];
   $("#hint").style.opacity = 1;
   drawLegend();
-  $("#tBackup").style.display = m === "physical" ? "" : "none";
   labelsDirty = true;
   clearHL();
   syncDock();

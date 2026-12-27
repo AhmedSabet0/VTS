@@ -18,10 +18,6 @@
   box-shadow: 0 2px 8px rgba(13, 39, 64, 0.35);
 }
 .ctag b { color: #9fd8ff; font-weight: 600; }
-/* an end where no cable is */
-.ctag.off { background: #fff6e6; color: #5a3500; border-left-style: dashed; box-shadow: 0 0 0 1px #b96b00, 0 2px 8px rgba(13, 39, 64, 0.25); }
-.ctag.off b { color: #8a4f00; }
-.ctag i { font: 500 11.5px/1.35 var(--nt-sans); color: #8a4f00; }
 
 #hue {
   display: flex;

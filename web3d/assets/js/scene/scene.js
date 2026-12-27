@@ -335,12 +335,7 @@ function flow(cls) {
   t.repeat.set(5, 1);
   return (flowTex[cls] = t);
 }
-// a port the plan keeps as a backup: no cable is in it
-const SPARE = 0xb96b00;
-const linkMats = [],
-  backupGroup = new THREE.Group();
-backupGroup.visible = false;
-scene.add(backupGroup);
+const linkMats = [];
 function linkPickable(L) {
   if (L.backup || !L.obj) return;
   L.isLink = true;
@@ -385,27 +380,13 @@ function paintCables() {
   }
 }
 for (const L of links) {
+  // a backup port has no cable in it, so there is nothing to draw; the sheet of its device says what it is for
+  if (L.backup) continue;
   const col = C[L.cls],
     cv = curveOf(L);
   L.curve = cv;
   let o;
-  if (L.backup && !L.inter) {
-    o = DEVICE.dashes(cv, 0.03, SPARE);
-    backupGroup.add(o);
-  } else if (L.backup) {
-    o = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(cv.getPoints(40)),
-      new THREE.LineDashedMaterial({
-        color: col,
-        dashSize: 0.9,
-        gapSize: 0.7,
-        transparent: true,
-        opacity: 0.55,
-      })
-    );
-    o.computeLineDistances();
-    backupGroup.add(o);
-  } else if (L.casc) {
+  if (L.casc) {
     const m = new THREE.LineDashedMaterial({
       color: col,
       dashSize: 1.4,

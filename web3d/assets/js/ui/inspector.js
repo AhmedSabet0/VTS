@@ -6,7 +6,8 @@ const panel = $("#panel"),
   phead = $("#phead"),
   pbody = $("#pbody");
 let current = null,
-  portFilter = "live";
+  portFilter = "live",
+  filterWas = null; // the filter to go back to, when picking a port had to change it
 const stColor = (st) =>
   st === "Active" ? "var(--ok)" : st === "Backup" ? "var(--bk)" : "var(--sp)";
 const objOf = (name) => devs[name] || null;
@@ -94,6 +95,7 @@ function renderDevice(d) {
         }</div>`;
   pbody.innerHTML = `${logic}${hwHtml}<div class="stats"><div class="stat" style="--c:var(--ok)"><b>${n("Active")}</b><span>Active</span></div><div class="stat" style="--c:var(--bk)"><b>${n("Backup")}</b><span>Backup</span></div><div class="stat" style="--c:#7f9bbd"><b>${n("Spare")}</b><span>Spare</span></div></div>
    <div class="sec"><h4>Front panel</h4>${facePanel(d)}</div>
+   ${backupHtml(d)}
    <div class="sec"><h4>Ports</h4><div class="filters">${[
      ["live", "Connected"],
      ["Backup", "Backup"],
@@ -109,11 +111,30 @@ function renderDevice(d) {
   applyFilter();
   if (pickedPort && pickedPort.d === d) markPort();
 }
+/* the ports that are configured to take over from another one. Nothing is plugged into them and nothing
+   is drawn for them: this list is where they are told */
+function backupHtml(d) {
+  const list = d.ports.map((p, i) => [p, i]).filter(([p]) => p.st === "Backup");
+  if (!list.length) return "";
+  const goes = (p) => {
+    const t = p.dst && p.dst !== "—" ? (p._peer ? shortName(p._peer) : p.dst) : p.role || "";
+    return esc(t) + (p.dp && p.dp !== "—" ? " " + esc(String(p.dp).replace(" (SFP)", "")) : "");
+  };
+  return `<div class="sec bkp"><h4>Backup ports (${list.length})</h4><p class="lead">Configured, with no cable in them.</p>
+    <table class="tbl"><thead><tr><th>Port</th><th>Configured for</th><th>Backup of</th></tr></thead><tbody>${list
+      .map(([p, i]) => {
+        const now = primaryOf(d, p);
+        return `<tr><td><button type="button" data-port="${i}">${esc(p.p)}</button></td><td>${goes(p)}${p.vlan != null ? `<small>${/^\d/.test(p.vlan) ? "VLAN " : ""}${esc(p.vlan)}</small>` : ""}</td><td>${
+          now ? (now.d === d ? `${esc(String(now.p.p))}<small>of this device</small>` : `${esc(shortName(now.d))} ${esc(String(now.p.p))}`) : `<small>${esc(p.note || "")}</small>`
+        }</td></tr>`;
+      })
+      .join("")}</tbody></table></div>`;
+}
 function applyFilter() {
   pbody.querySelectorAll(".row[data-st]").forEach((r) => {
     const st = r.dataset.st;
     r.style.display =
-      portFilter === "all" || (portFilter === "live" ? st !== "Spare" : st === portFilter)
+      portFilter === "all" || (portFilter === "live" ? st === "Active" : st === portFilter)
         ? ""
         : "none";
   });
@@ -209,7 +230,8 @@ function markPort() {
   if (fb) fb.classList.add("sel");
   if (!row) return null;
   if (row.style.display === "none") {
-    portFilter = "all";
+    if (filterWas == null) filterWas = portFilter;
+    portFilter = row.dataset.st === "Active" ? "live" : row.dataset.st;
     applyFilter();
   }
   row.classList.add("sel");
@@ -224,14 +246,28 @@ function highlightPort(d, i) {
   // at once: a live update redraws the sheet and would stop a smooth scroll half way
   if (row) row.scrollIntoView({ block: "nearest" });
   if (p._cable && mode !== "logical") TRACE.keep([p._cable]);
-  else if (p.st === "Backup" && mode !== "logical") {
-    // nothing is plugged in here: the cable that is in use, and where it would go
-    const now = primaryOf(d, p),
-      x = spareOf(d, p);
-    TRACE.keep(now && now.p._cable ? [now.p._cable] : [], [x]);
-    if (now && !now.p._cable && now.p._link) hlCurve(now.p._link.curve, now.p._link.obj.material.color.getHex(), now.p._link.inter);
-  } else if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
+  else if (p.st === "Backup") lightDevice(d); // no cable to follow: the picture stays that of the device
+  else if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
   else if (p._ep) hlCurve(hostCurve(p._ep, d, p), WHITE, false);
+}
+/* a device with everything that is plugged into it */
+function lightDevice(o) {
+  ring.visible = false;
+  hlFrame(o, PLAIN ? 0x006eb8 : WHITE);
+  for (const p of o.ports) {
+    if (p.st !== "Active") continue;
+    if (p._cable && mode !== "logical") continue; // these are lit together, below
+    if (p._link) {
+      // in the colour it has now: a link that is down stays red under the highlight
+      if (p._link.obj.visible) hlCurve(p._link.curve, p._link.obj.material.color.getHex(), p._link.inter);
+    } else if (p._ep && mode === "physical") hlCurve(hostCurve(p._ep, o, p), p._ep.color, false, true);
+  }
+  if (mode !== "logical") TRACE.keep(cablesOf(o).filter((c) => !c.L || c.L.obj.visible));
+  else {
+    const mine = logicLinks.filter((l) => l.a === o || l.b === o);
+    for (const l of mine) hlCurve(l.curve, l.color, l.inter);
+    showLL(mine);
+  }
 }
 /* something in the site on screen that is already in view does not need the camera to move: with the
    whole site in the picture, both ends of its cables are too */
@@ -273,27 +309,11 @@ function select(o, opts) {
     ring.visible = false;
     if (!opts.stay) flyTo(o.center, Math.max(34, o.size * 1.9));
   } else if (o.net) {
+    if (filterWas != null) [portFilter, filterWas] = [filterWas, null];
     renderDevice(o);
     setDim(true);
     const P = curPos(o);
-    ring.visible = false;
-    hlFrame(o, PLAIN ? 0x006eb8 : WHITE);
-    for (const p of o.ports) {
-      if (p.st === "Spare") continue;
-      if (p._cable && mode !== "logical") continue; // these are lit together, below
-      if (p._link && !p._link.backup) {
-        // in the colour it has now: a link that is down stays red under the highlight
-        if (p._link.obj.visible)
-          hlCurve(p._link.curve, p._link.obj.material.color.getHex(), p._link.inter);
-      } else if (p._ep && p.st === "Active" && mode === "physical")
-        hlCurve(hostCurve(p._ep, o, p), p._ep.color, false, true);
-    }
-    if (mode !== "logical") TRACE.keep(cablesOf(o).filter((c) => !c.L || c.L.obj.visible), mode === "physical" ? sparesOf(o) : []);
-    if (mode === "logical") {
-      const mine = logicLinks.filter((l) => l.a === o || l.b === o);
-      for (const l of mine) hlCurve(l.curve, l.color, l.inter);
-      showLL(mine);
-    }
+    lightDevice(o);
     // keep the whole tower in the middle, so the labels on both sides of it have room
     if (!opts.stay && !inSight(o, P))
       flyTo(new THREE.Vector3(o.site.pos[0], P.y, P.z), o.site.endpoints.length > 12 ? 30 : 21);
@@ -366,6 +386,7 @@ panel.addEventListener("click", (ev) => {
   if (t.dataset.dev) return select(devs[t.dataset.dev]);
   if (t.dataset.f) {
     portFilter = t.dataset.f;
+    filterWas = null;
     return applyFilter();
   }
   if (t.dataset.port != null) return highlightPort(current, +t.dataset.port);

@@ -1,7 +1,7 @@
 /* Map view: markers, labels, map controls and the site panel */
 #mlabels { position: fixed; inset: 0; pointer-events: none; z-index: 3; display: none; }
 body.is-map #mlabels { display: block; }
-body.is-map #labels, body.is-map #tBackup, body.is-map #tSpin { display: none; }
+body.is-map #labels, body.is-map #tSpin { display: none; }
 .mapOnly { display: none; }
 body.is-map .mapOnly { display: inline-block; }
 body.is-map #mapUi { display: block; }

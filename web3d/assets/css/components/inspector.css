@@ -274,3 +274,22 @@ button.dst:hover {
 .devlist code {
   color: var(--canal);
 }
+
+/* the backup ports of a device: what each is configured for, and where the cable is today */
+.bkp .lead { margin: 0 0 8px; }
+.bkp .tbl { width: 100%; table-layout: fixed; }
+.bkp .tbl th:first-child { width: 86px; }
+.bkp .tbl td, .bkp .tbl td:nth-child(2) { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.bkp .tbl td:first-child { white-space: nowrap; }
+.bkp .tbl small { display: block; color: var(--nt-text-2); font: 400 12px/1.4 var(--nt-sans); }
+.bkp .tbl button {
+  padding: 2px 7px;
+  border: 1px solid var(--bk);
+  border-radius: 4px;
+  background: none;
+  color: var(--bk);
+  font: 600 12.5px/1.5 var(--nt-mono);
+  cursor: pointer;
+}
+.bkp .tbl button:hover { background: color-mix(in srgb, var(--bk) 12%, transparent); }
+.bkp .tbl button:focus-visible { outline: 2px solid var(--nt-accent); outline-offset: 2px; }

@@ -133,7 +133,7 @@ const logicLinks = [],
   }
   spec.push(
     ["DC-ISMAILIA01-FW01", "BR-GOV-A-SW01", "fw", "GOV primary · VLAN 20 · 100.64.75.3"],
-    ["CC-ISMAILIA02-FW01", "BR-GOV-A-SW01", "fw", "GOV backup · 100.64.75.10", 1],
+    // the backup path of GOV, CC-ISMAILIA02-FW01 Port5, is not connected: it is in the sheet of both devices
     ["DC-ISMAILIA01-FW01", "Terminal 6", "fw", "Terminal 6 primary · SHDSL link"],
     ["CC-ISMAILIA02-FW01", "Terminal 6", "fw", "Terminal 6 backup · SHDSL link", 1]
   );

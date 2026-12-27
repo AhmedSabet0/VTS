@@ -1,8 +1,13 @@
 # Changelog
 
+## 4.5.3, 2026-12-27
+- A port that is not connected is not drawn, in any view of the network: no line of any kind goes to or from the 120 backup ports, and the Backup paths button is gone. The backup path of GOV through the Control Center is not connected either, so its line left the logical view.
+- The sheet of a device has a **Backup ports** list: each port, what it is configured for, its VLAN, and the port it is a backup of. Picking one opens its row and leaves the picture as it is.
+- **Connected** in the port list shows connected ports only. Backup ports have their own filter.
+- The recovery plan of a failed device still shows where to move its cables, and Backup cables in the simulator still opens the empty positions there.
+
 ## 4.5.2, 2026-12-27
-- Fixed: a port the port mapping keeps as a backup was drawn with a solid line to its host or device when it was picked, as if a cable were there. All 120 backup ports did this. Such a port now shows the cable that is in use today, and a broken amber line to the place it would go, with the port tagged "not connected".
-- Picking a switch shows its live trunks and its backup trunks together: the third switch of the Control Center and of Port Said shows the trunk to A-SW01 and the backup trunk to A-SW02.
+- Fixed: a port the port mapping keeps as a backup was drawn with a solid line to its host or device when it was picked, as if a cable were there. All 120 backup ports did this.
 - A backup port no longer says "link down" in red. It has no cable, so that is how it should be; only a backup port that is up is marked.
 - New check in the browser tests: all 521 live rows of the port mapping against what is drawn, device by device and port by port.
 

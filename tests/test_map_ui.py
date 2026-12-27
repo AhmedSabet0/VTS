@@ -18,7 +18,7 @@ LINKS = r"""
 (() => {
   const out = { bad: [] }, near = (a, b) => a.distanceTo(b) < 0.2;
   // what the port mapping says, row by row
-  let act = 0, bk = 0, prim = 0, drawn = 0, spareOk = 0; const noPrim = [];
+  let act = 0, bk = 0, prim = 0, drawn = 0; const noPrim = [];
   for (const S of DATA.sites) for (const D of S.devices) for (const r of D.ports) {
     if (r.st !== "Active" && r.st !== "Backup") continue;
     const d = devs[D.name], p = d.ports.find((x) => x.p === r.p);
@@ -53,10 +53,10 @@ LINKS = r"""
       bk++;
       if (p._cable) out.bad.push(["cable in a backup port", D.name, r.p]);
       const now = primaryOf(d, p); if (now) { prim++; if (now.p.dst !== p.dst && d.kind !== "fw" && !/Uplink/.test(p.role)) out.bad.push(["primary goes elsewhere", D.name, r.p, now.d.name, now.p.p, now.p.dst]); } else noPrim.push([D.name, r.p, r.dst, r.note]);
-      if (p._ep || p._peer) { const x = spareOf(d, p); if (!x) out.bad.push(["no way drawn", D.name, r.p]); else { spareOk++; if (!(p._peer && p._peer.site !== d.site)) { const q = x.curve.getPointAt(0), z = x.curve.getPointAt(1); if (Math.min(q.distanceTo(x.ends[0].at), z.distanceTo(x.ends[0].at)) > 0.2) out.bad.push(["way misses its port", D.name, r.p]); if (Math.min(z.distanceTo(x.ends[1].at), q.distanceTo(x.ends[1].at)) > 0.2) out.bad.push(["way misses the far end", D.name, r.p]); } } }
+      if (p._link && p._link.obj) out.bad.push(["a backup is drawn", D.name, r.p]);
     }
   }
-  return { act, drawn, bk, prim, spareOk, noPrim, live: links.filter((l) => !l.backup).length, bad: out.bad.slice(0, 40), nbad: out.bad.length };
+  return { act, drawn, bk, prim, noPrim, live: links.filter((l) => !l.backup).length, bad: out.bad.slice(0, 40), nbad: out.bad.length };
 })()
 """
 
@@ -174,15 +174,21 @@ with sync_playwright() as p:
     page.wait_for_timeout(800)
     r = page.evaluate(LINKS)
     check(f"all {r['act']} live rows of the port mapping are drawn, port to port", r["drawn"] == r["act"] > 500 and not r["bad"], r["bad"][:5])
-    check(f"none of the {r['bk']} backup ports has a cable, and each shows where one would go", r["spareOk"] == r["bk"] > 100)
+    check(f"nothing is drawn for the {r['bk']} backup ports, and {r['prim']} name the port they stand in for", r["bk"] == 120 and r["prim"] == 117, r["noPrim"])
     page.evaluate("(setMode('physical'), select(devs['CC-ISMAILIA02-A-SW03']), null)")
     page.wait_for_timeout(300)
-    check("a switch shows its live trunk and its backup trunk", page.evaluate(
-        "[TRACE.lit.some(c => c.a.name + c.b?.name === 'CC-ISMAILIA02-A-SW01CC-ISMAILIA02-A-SW03'), TRACE.spare.map(x => x.d.name + ' ' + x.p.p).join()]") in ([True, "CC-ISMAILIA02-A-SW02 G2/0/7"], [True, "CC-ISMAILIA02-A-SW03 G1/0/2"]))
-    page.evaluate("(highlightPort(devs['CC-ISMAILIA02-A-SW03'], 19), null)")
-    check("a backup port of a host: its real cable, and the empty port named so", page.evaluate(
-        "TRACE.lit.map(c => c.a.name + ' ' + c.pa.p + ' ' + c.host.name).join()") == "CC-ISMAILIA02-A-SW01 G1/0/24 MLS-ISM-WS" and page.locator(".ctag.off").count() == 1
-        and "not connected" in page.inner_text(".ctag.off") and page.evaluate("hl.children.length") == 0)
+    sheet = page.inner_text(".bkp")
+    check("the sheet of a switch lists its backup ports, what for, and where the cable is", all(x in sheet for x in (
+        "Backup ports (3)", "G1/0/20", "MLS-ISM-WS", "ISMAILIA02-A-SW01 G1/0/24", "ISMAILIA02-A-SW02 G2/0/7", "of this device")), sheet)
+    lit = "[TRACE.lit.map(c => c.a.name + c.pa.p).sort().join(), hl.children.length, TRACE.lit.length]"
+    before = page.evaluate(lit)
+    page.click(".bkp [data-port] >> nth=2")
+    check("picking one of them draws no line, and opens its row", page.evaluate(lit) == before and before[2] == 4
+          and "MLS-ISM-WS" in page.inner_text("#pbody .row.sel") and page.get_attribute("[data-f=Backup]", "aria-pressed") == "true")
+    page.evaluate("(select(devs['CC-ISMAILIA02-A-SW01']), null)")
+    check("the next device opens on its connected ports again", page.get_attribute("[data-f=live]", "aria-pressed") == "true")
+    page.evaluate("(select(devs['CC-ISMAILIA02-A-SW03']), null)")
+    check("Connected lists connected ports only", page.locator("#pbody .row[data-st=Backup]:visible").count() == 0 and page.locator("#pbody .row[data-st=Active]:visible").count() == 4)
 
     # Zabbix risks: nothing while all is well, then a mark and a popup where the risk is
     def scenario(name):
