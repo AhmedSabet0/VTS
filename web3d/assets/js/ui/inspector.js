@@ -224,7 +224,13 @@ function highlightPort(d, i) {
   // at once: a live update redraws the sheet and would stop a smooth scroll half way
   if (row) row.scrollIntoView({ block: "nearest" });
   if (p._cable && mode !== "logical") TRACE.keep([p._cable]);
-  else if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
+  else if (p.st === "Backup" && mode !== "logical") {
+    // nothing is plugged in here: the cable that is in use, and where it would go
+    const now = primaryOf(d, p),
+      x = spareOf(d, p);
+    TRACE.keep(now && now.p._cable ? [now.p._cable] : [], [x]);
+    if (now && !now.p._cable && now.p._link) hlCurve(now.p._link.curve, now.p._link.obj.material.color.getHex(), now.p._link.inter);
+  } else if (p._link) hlCurve(p._link.curve, WHITE, p._link.inter);
   else if (p._ep) hlCurve(hostCurve(p._ep, d, p), WHITE, false);
 }
 /* something in the site on screen that is already in view does not need the camera to move: with the
@@ -282,7 +288,7 @@ function select(o, opts) {
       } else if (p._ep && p.st === "Active" && mode === "physical")
         hlCurve(hostCurve(p._ep, o, p), p._ep.color, false, true);
     }
-    if (mode !== "logical") TRACE.keep(cablesOf(o).filter((c) => !c.L || c.L.obj.visible));
+    if (mode !== "logical") TRACE.keep(cablesOf(o).filter((c) => !c.L || c.L.obj.visible), mode === "physical" ? sparesOf(o) : []);
     if (mode === "logical") {
       const mine = logicLinks.filter((l) => l.a === o || l.b === o);
       for (const l of mine) hlCurve(l.curve, l.color, l.inter);

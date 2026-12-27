@@ -833,19 +833,43 @@ const DEVICE = (() => {
     const lane = same
       ? L.a.pos.x + (a.x + b.x < 1 ? -1 : 1) * (rackWidth(L.a.site) / 2 + 0.35 + (i % 5) * 0.045)
       : (L.a.pos.x + L.b.pos.x) / 2 + (k - 3) * 0.05;
+    // a backup position runs below and in front of the cables that are there
+    const low = L.backup ? 0.24 : 0,
+      out = L.backup ? 0.24 : 0;
     const leg = (d, p, P) => {
       if (p.z < 0) {
         const z = P.z - 0.18 - k * 0.03;
         return [P, V(P.x, P.y, z), V(lane, P.y, z)];
       }
-      const z = P.z + 0.13 + (i % 4) * 0.045,
-        y = d.pos.y - d.dim.H / 2 - 0.12 - k * 0.05;
+      const z = P.z + 0.13 + out + (i % 4) * 0.045,
+        y = d.pos.y - d.dim.H / 2 - 0.12 - low - k * 0.05;
       return [P, V(P.x, P.y, z), V(P.x, y, z), V(lane, y, z)];
     };
     return along(bend([...leg(L.a, a, A), ...leg(L.b, b, B).reverse()], 0.16));
   }
 
-  return { build, rackWidth, frame, layers, floor, board, pipe, tube, paint, plug, look, blink, lod, portAt, portOf, portUnder, mouth, rack, cord, bend, along, Parts };
+  /* the way of a cable that is not there: short pieces with gaps, never to be taken for a cable */
+  const bit = new THREE.CylinderGeometry(1, 1, 1, 8);
+  function dashes(curve, r, hex, step) {
+    const n = Math.max(2, Math.floor(curve.getLength() / (step || 0.42))),
+      m = new THREE.InstancedMesh(bit, new THREE.MeshBasicMaterial({ color: hex }), n),
+      o = new THREE.Object3D(),
+      up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      const a = curve.getPointAt((i + 0.18) / n),
+        b = curve.getPointAt((i + 0.76) / n);
+      o.position.copy(a).lerp(b, 0.5);
+      o.scale.set(r, a.distanceTo(b), r);
+      o.quaternion.setFromUnitVectors(up, b.sub(a).normalize());
+      o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+    m.frustumCulled = false; // its box is that of one piece
+    return m;
+  }
+
+  return { build, rackWidth, frame, layers, floor, board, pipe, tube, paint, plug, look, blink, lod, portAt, portOf, portUnder, mouth, rack, cord, bend, along, dashes, Parts };
 })();
 
 /* ------------------------------------------------------------------ hosts */

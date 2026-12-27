@@ -14,8 +14,54 @@ CHROME = sys.argv[2] if len(sys.argv) > 2 else None
 FAILED = []
 
 
-def check(name, ok):
-    print(("ok   " if ok else "FAIL ") + name)
+LINKS = r"""
+(() => {
+  const out = { bad: [] }, near = (a, b) => a.distanceTo(b) < 0.2;
+  // what the port mapping says, row by row
+  let act = 0, bk = 0, prim = 0, drawn = 0, spareOk = 0; const noPrim = [];
+  for (const S of DATA.sites) for (const D of S.devices) for (const r of D.ports) {
+    if (r.st !== "Active" && r.st !== "Backup") continue;
+    const d = devs[D.name], p = d.ports.find((x) => x.p === r.p);
+    if (!p) { out.bad.push(["port missing", D.name, r.p]); continue; }
+    if (!r.dst || r.dst === "—") continue;
+    if (r.st === "Active") {
+      act++;
+      if (p._link) {
+        const L = p._link, far = [L.a, L.b].find((x) => x !== d), farP = L.a === d ? L.pb : L.pa;
+        if (L.backup) out.bad.push(["active drawn as backup", D.name, r.p]);
+        const want = devs[r.dst] || (/Terminal 6/.test(r.dst) && devs["Terminal 6"]);
+        if (far !== want) out.bad.push(["wrong far device", D.name, r.p, far && far.name, r.dst]);
+        if (String(farP || "").replace(" (SFP)", "") !== String(r.dp || "").replace(" (SFP)", "")) out.bad.push(["wrong far port", D.name, r.p, farP, r.dp]);
+        if (!L.inter) {
+          const c = L.cable; if (!c) { out.bad.push(["no cable", D.name, r.p]); continue; }
+          const ea = DEVICE.mouth(c.a, c.pa).add(c.a.pos), eb = DEVICE.mouth(c.b, c.pb).add(c.b.pos);
+          if (!near(c.pts[0], ea) || !near(c.pts[c.pts.length - 1], eb)) out.bad.push(["cable misses its port", D.name, r.p, c.pts[0].distanceTo(ea), c.pts[c.pts.length - 1].distanceTo(eb)]);
+          if (![c.pa, c.pb].includes(p)) out.bad.push(["cable of another port", D.name, r.p]);
+        } else {
+          const a = L.curve.getPoint(0), b = L.curve.getPoint(1);
+          if (a.distanceTo(L.a.pos) > 0.1 || b.distanceTo(L.b.pos) > 0.1) out.bad.push(["WAN line misses", D.name, r.p]);
+        }
+        drawn++;
+      } else if (p._ep) {
+        const c = p._cable; if (!c) { out.bad.push(["no cable to host", D.name, r.p, r.dst]); continue; }
+        if (c.host !== p._ep || c.host.name !== r.dst || c.a !== d) out.bad.push(["wrong host", D.name, r.p, c.host.name, r.dst]);
+        const e = c.pts[c.pts.length - 1]; if (Math.hypot(e.x - c.host.pos.x, e.z - c.host.pos.z) > 0.7) out.bad.push(["cable misses the host", D.name, r.p]);
+        if (!near(c.pts[0], DEVICE.mouth(d, p).add(d.pos))) out.bad.push(["cable misses its port", D.name, r.p]);
+        drawn++;
+      } else out.bad.push(["nothing drawn", D.name, r.p, r.dst]);
+    } else {
+      bk++;
+      if (p._cable) out.bad.push(["cable in a backup port", D.name, r.p]);
+      const now = primaryOf(d, p); if (now) { prim++; if (now.p.dst !== p.dst && d.kind !== "fw" && !/Uplink/.test(p.role)) out.bad.push(["primary goes elsewhere", D.name, r.p, now.d.name, now.p.p, now.p.dst]); } else noPrim.push([D.name, r.p, r.dst, r.note]);
+      if (p._ep || p._peer) { const x = spareOf(d, p); if (!x) out.bad.push(["no way drawn", D.name, r.p]); else { spareOk++; if (!(p._peer && p._peer.site !== d.site)) { const q = x.curve.getPointAt(0), z = x.curve.getPointAt(1); if (Math.min(q.distanceTo(x.ends[0].at), z.distanceTo(x.ends[0].at)) > 0.2) out.bad.push(["way misses its port", D.name, r.p]); if (Math.min(z.distanceTo(x.ends[1].at), q.distanceTo(x.ends[1].at)) > 0.2) out.bad.push(["way misses the far end", D.name, r.p]); } } }
+    }
+  }
+  return { act, drawn, bk, prim, spareOk, noPrim, live: links.filter((l) => !l.backup).length, bad: out.bad.slice(0, 40), nbad: out.bad.length };
+})()
+"""
+
+def check(name, ok, why=""):
+    print(("ok   " if ok else "FAIL ") + name + (f"  {why}" if why and not ok else ""))
     if not ok:
         FAILED.append(name)
 
@@ -120,6 +166,23 @@ with sync_playwright() as p:
     page.press("#gq", "Enter")
     page.wait_for_timeout(900)
     check("and Enter opens it", "BR-BALLAH-CE01" in page.inner_text("#view h2"))
+
+    # every link against its row in the port mapping: right device, right port, right host. A backup port
+    # has no cable; it shows the cable in use and a broken line, never a cable of its own
+    page.goto(URL + "/3d/")
+    page.wait_for_function("window.__map && __map.settled && window.__live && window.__live.LV.st", timeout=60000)
+    page.wait_for_timeout(800)
+    r = page.evaluate(LINKS)
+    check(f"all {r['act']} live rows of the port mapping are drawn, port to port", r["drawn"] == r["act"] > 500 and not r["bad"], r["bad"][:5])
+    check(f"none of the {r['bk']} backup ports has a cable, and each shows where one would go", r["spareOk"] == r["bk"] > 100)
+    page.evaluate("(setMode('physical'), select(devs['CC-ISMAILIA02-A-SW03']), null)")
+    page.wait_for_timeout(300)
+    check("a switch shows its live trunk and its backup trunk", page.evaluate(
+        "[TRACE.lit.some(c => c.a.name + c.b?.name === 'CC-ISMAILIA02-A-SW01CC-ISMAILIA02-A-SW03'), TRACE.spare.map(x => x.d.name + ' ' + x.p.p).join()]") in ([True, "CC-ISMAILIA02-A-SW02 G2/0/7"], [True, "CC-ISMAILIA02-A-SW03 G1/0/2"]))
+    page.evaluate("(highlightPort(devs['CC-ISMAILIA02-A-SW03'], 19), null)")
+    check("a backup port of a host: its real cable, and the empty port named so", page.evaluate(
+        "TRACE.lit.map(c => c.a.name + ' ' + c.pa.p + ' ' + c.host.name).join()") == "CC-ISMAILIA02-A-SW01 G1/0/24 MLS-ISM-WS" and page.locator(".ctag.off").count() == 1
+        and "not connected" in page.inner_text(".ctag.off") and page.evaluate("hl.children.length") == 0)
 
     # Zabbix risks: nothing while all is well, then a mark and a popup where the risk is
     def scenario(name):

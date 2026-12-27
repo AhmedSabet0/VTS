@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5.2, 2026-12-27
+- Fixed: a port the port mapping keeps as a backup was drawn with a solid line to its host or device when it was picked, as if a cable were there. All 120 backup ports did this. Such a port now shows the cable that is in use today, and a broken amber line to the place it would go, with the port tagged "not connected".
+- Picking a switch shows its live trunks and its backup trunks together: the third switch of the Control Center and of Port Said shows the trunk to A-SW01 and the backup trunk to A-SW02.
+- A backup port no longer says "link down" in red. It has no cable, so that is how it should be; only a backup port that is up is marked.
+- New check in the browser tests: all 521 live rows of the port mapping against what is drawn, device by device and port by port.
+
 ## 4.5.1, 2026-12-27
 - Fixed: an empty dark screen after an upgrade from a version before 4.1. Those versions sent scripts and styles with no caching rule, so a browser that had opened one kept the old files and ran the new page with them. Every script and style now carries the version in its address, on both pages, so an upgrade needs no Ctrl+F5.
 - If the start page still does not come up within 10 seconds, it says so and what to do.

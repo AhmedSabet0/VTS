@@ -505,7 +505,8 @@ renderDevice = function (d) {
     if (!lp) return;
     const row = pbody.querySelector("#r" + i);
     const st = lp.admin === "down" ? "shut" : lp.oper === "up" ? "up" : "down";
-    if (row) {
+    // a backup port has no cable, so its link is meant to be down: only one that is up is news
+    if (row && !(p.st === "Backup" && st === "down")) {
       const meta = row.querySelector(".meta");
       if (meta)
         meta.insertAdjacentHTML(

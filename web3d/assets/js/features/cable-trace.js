@@ -12,6 +12,7 @@ const TRACE = (() => {
     ballGeo = new THREE.SphereGeometry(0.075, 12, 8),
     ballLine = new THREE.SphereGeometry(0.105, 12, 8);
   let kept = [], // chosen with a click
+    spares = [], // backup positions shown with it: where a cable would go, not where one is
     over = null, // under the pointer
     lit = [], // what is drawn now
     balls = [],
@@ -53,11 +54,40 @@ const TRACE = (() => {
     m.userData.own = true;
     return m;
   }
-  function draw(list) {
+  function tag(e, hex, off) {
+    const el = document.createElement("div");
+    el.className = "ctag" + (off ? " off" : "");
+    el.style.setProperty("--c", css(hex));
+    el.innerHTML = `${e.port ? `<b>${esc(e.port)}</b>` : ""}<span>${esc(e.dev)}</span>${off ? "<i>not connected</i>" : ""}`;
+    labelsEl.appendChild(el);
+    tags.push({ el, at: e.at, host: !!e.host, name: e.dev, w: el.offsetWidth, h: el.offsetHeight });
+  }
+  let drawn = []; // the backup positions on the screen now
+  function draw(list, off) {
     wipe();
     lit = list;
+    drawn = off || [];
     const few = list.length <= 4,
       named = new Set();
+    for (const x of drawn) {
+      // between two sites it is seen from far away
+      const step = x.inter ? 2.4 : 0,
+        line = DEVICE.dashes(x.curve, x.inter ? 0.17 : 0.066, INK, step),
+        core = DEVICE.dashes(x.curve, x.inter ? 0.13 : 0.048, SPARE, step);
+      line.material.side = THREE.BackSide;
+      g.add(line, core);
+      if (drawn.length > 3) continue;
+      const [a, b] = x.ends;
+      g.add(socket(a.at, SPARE));
+      if (!b.host) g.add(socket(b.at, SPARE));
+      for (const e of [a, b]) {
+        // the far end keeps its plain name: only the empty port is not connected
+        const k = e.dev + " " + (e.host ? "" : e.port);
+        if (named.has(k)) continue;
+        named.add(k);
+        tag(e, SPARE, !e.host);
+      }
+    }
     for (const c of list) {
       const hex = hexOf(c),
         r = few ? 0.058 : 0.046;
@@ -74,12 +104,7 @@ const TRACE = (() => {
         const k = e.dev + " " + (e.host ? "" : e.port);
         if (named.has(k)) continue;
         named.add(k);
-        const el = document.createElement("div");
-        el.className = "ctag";
-        el.style.setProperty("--c", css(hex));
-        el.innerHTML = `${e.port ? `<b>${esc(e.port)}</b>` : ""}<span>${esc(e.dev)}</span>`;
-        labelsEl.appendChild(el);
-        tags.push({ el, at: e.at, host: !!e.host, name: e.dev, w: el.offsetWidth, h: el.offsetHeight });
+        tag(e, hex);
       }
       if (REDUCED) continue;
       const n = Math.max(2, Math.round(c.curve.getLength() / 3.2));
@@ -93,10 +118,11 @@ const TRACE = (() => {
   }
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   function show() {
-    const want = over || kept;
+    const want = over || kept,
+      off = over ? [] : spares;
     hl.visible = !over || over === kept;
     setDim(over ? true : dimmed, true);
-    if (!same(want, lit)) draw(want);
+    if (!same(want, lit) || !same(off, drawn)) draw(want, off);
   }
 
   /* ---- the cable next to a point of the screen */
@@ -144,7 +170,7 @@ const TRACE = (() => {
   /* ---- every frame: the tags stay at their ports, the dots run along the cable */
   const v3 = new THREE.Vector3();
   function tick(dt) {
-    if (!lit.length) return;
+    if (!lit.length && !drawn.length) return;
     t = (t + dt * 0.35) % 1000;
     for (const x of balls) x.b.position.copy(x.c.curve.getPointAt((x.o + (t * 6) / Math.max(4, x.c.curve.getLength())) % 1));
     const put = [];
@@ -182,19 +208,22 @@ const TRACE = (() => {
       over = next && next.length ? next : null;
       show();
     },
-    keep(list) {
+    // off: backup positions to show beside them (spareOf)
+    keep(list, off) {
       kept = list.filter(Boolean);
+      spares = (off || []).filter(Boolean);
       over = null;
       show();
     },
     unpin() {
       kept = [];
+      spares = [];
       over = null;
       hl.visible = true;
-      if (lit.length) draw([]);
+      if (lit.length || drawn.length) draw([]);
     },
     refresh() {
-      if (lit.length) draw(lit.slice());
+      if (lit.length || drawn.length) draw(lit.slice(), drawn);
     },
     boxes: () => boxes.slice(),
     // a device whose name is on a tag does not need its label as well
@@ -202,11 +231,67 @@ const TRACE = (() => {
     get lit() {
       return lit;
     },
+    get spare() {
+      return drawn;
+    },
   };
 })();
 
 // the cables of a device, and those of a host
 const cablesOf = (o) => ((o.site && o.site.cables) || []).filter((c) => c.a === o || c.b === o || c.host === o);
+
+/* ---- backup positions. The port mapping keeps ports for a cable that is moved there when its device
+   fails. No cable is in them, so they are drawn as a broken line, together with the cable that does
+   the work today. */
+const backupsOf = (o) => links.filter((L) => L.backup && !L.inter && !L.casc && (L.a === o || L.b === o));
+// the port a backup stands in for: "Backup of A-SW01 G1/0/24 (not connected)"
+function primaryOf(d, p) {
+  const m = /Backup of (?:([\w-]+) )?((?:G|T|Te|Port)[\d/]+|SFP)/.exec(p.note || "");
+  if (!m) return null;
+  const has = (x) => x.ports.find((q) => q !== p && q.st === "Active" && String(q.p).replace(/ \(.*\)$/, "") === m[2]);
+  const stem = d.name.replace(/\d+$/, "");
+  const near = d.site.devices.filter((x) => x.ports && (m[1] ? x.name.endsWith(m[1]) : x === d || x.name.replace(/\d+$/, "") === stem));
+  // without a name it is this device, or the other member of its stack or pair
+  near.sort((x, y) => (y === d) - (x === d));
+  for (const x of near) {
+    const q = has(x);
+    if (q) return { d: x, p: q };
+  }
+  return null;
+}
+const spareCache = new Map();
+function spareOf(d, p) {
+  if (p.st !== "Backup" || (!p._ep && !p._peer)) return null;
+  if (spareCache.has(p)) return spareCache.get(p);
+  let curve = null;
+  const t = p._peer,
+    inter = t && t.site !== d.site;
+  if (inter) curve = p._link && p._link.curve;
+  else if (p._ep) curve = moveCurves([{ to: d, port: p, host: p._ep }]).get(0);
+  else curve = p._link && !p._link.inter ? p._link.curve : moveCurves([{ to: d, port: p, peer: t, peerPort: p.dp }]).get(0);
+  if (!curve) return null;
+  const A = DEVICE.mouth(d, p).add(d.pos),
+    B = t ? DEVICE.portAt(t, p.dp).add(t.pos) : curve.getPointAt(1);
+  const x = {
+    d,
+    p,
+    curve,
+    inter,
+    ends: [
+      { at: A, dev: shortName(d), port: String(p.p) },
+      t ? { at: B, dev: shortName(t), port: String(p.dp || "").replace(" (SFP)", ""), host: false, far: true } : { at: B, dev: p._ep.name, port: "", host: true },
+    ],
+  };
+  spareCache.set(p, x);
+  return x;
+}
+// the backup positions between this device and the others of its site
+const sparesOf = (o) =>
+  backupsOf(o).map((L) => {
+    const p = DEVICE.portOf(L.a, L.pa);
+    return p._link === L ? spareOf(L.a, p) : null;
+  });
+
 function selectCable(c) {
   if (c.L) return select(c.L, { stay: true });
   select(c.host, { stay: true });

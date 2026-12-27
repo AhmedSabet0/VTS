@@ -335,6 +335,8 @@ function flow(cls) {
   t.repeat.set(5, 1);
   return (flowTex[cls] = t);
 }
+// a port the plan keeps as a backup: no cable is in it
+const SPARE = 0xb96b00;
 const linkMats = [],
   backupGroup = new THREE.Group();
 backupGroup.visible = false;
@@ -387,7 +389,10 @@ for (const L of links) {
     cv = curveOf(L);
   L.curve = cv;
   let o;
-  if (L.backup) {
+  if (L.backup && !L.inter) {
+    o = DEVICE.dashes(cv, 0.03, SPARE);
+    backupGroup.add(o);
+  } else if (L.backup) {
     o = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(cv.getPoints(40)),
       new THREE.LineDashedMaterial({
