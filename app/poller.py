@@ -117,6 +117,21 @@ def snmp_cfg_plain(row):
     }
 
 
+def silent_members(members, scal):
+    """The firewalls of an HA pair whose ports this read says nothing about.
+
+    The pair answers on one address with the ports of the active unit. Both units have a Port13, and
+    the two go to different switches, so the reading of one must not be taken for the other: a port of
+    the second unit was reported down when the switch of the first one failed."""
+    T = topo.TOPO
+    if len(members) < 2 or T.devices[members[0]]["kind"] != "fw":
+        return set()
+    said = str(scal.get("sysName") or "").lower()
+    active = next((m for m in members if m.lower() == said), None) or \
+        next((m for m in members if not T.devices[m].get("ha_secondary")), members[0])
+    return {m for m in members if m != active}
+
+
 def apply_snmp(gid, members, scal, tables, overrides):
     """Store one SNMP read for a poll group (one IP: a device, a stack or an HA pair)."""
     T = topo.TOPO
@@ -125,6 +140,7 @@ def apply_snmp(gid, members, scal, tables, overrides):
     g = STATE.groups.setdefault(gid, {})
     prev = g.get("counters", {})
     counters = {}
+    silent = silent_members(members, scal)
     for name in members:
         d = T.devices[name]
         ds = STATE.devices[name]
@@ -154,7 +170,7 @@ def apply_snmp(gid, members, scal, tables, overrides):
             f = sum(tables["ciscoMemFree"].values())
             mem = 100.0 * u / (u + f) if u + f else None
         ds["mem"] = mem
-        mapping = topo.match_ports([p["p"] for p in d["ports"]], if_names, overrides.get(name, {}))
+        mapping = {} if name in silent else topo.match_ports([p["p"] for p in d["ports"]], if_names, overrides.get(name, {}))
         ports = {}
         for p in d["ports"]:
             idx = mapping.get(p["p"])
@@ -257,11 +273,14 @@ class Demo:
     def snmp(cls, gid, members):
         T = topo.TOPO
         idx, names = 0, {}
-        scal = {"sysName": gid, "sysDescr": "Demo device", "sysUpTime": int(time.time() * 100) % 10**9,
+        # an HA pair answers on one address, as the unit that is active
+        pair = [m for m in members if m not in cls.failed][:1] or members[:1]
+        fw = T.devices[members[0]]["kind"] == "fw"
+        scal = {"sysName": pair[0] if fw else gid, "sysDescr": "Demo device", "sysUpTime": int(time.time() * 100) % 10**9,
                 "fgCpu": random.randint(5, 40), "fgMem": random.randint(30, 60)}
         tables = {k: {} for k in WALK}
         dead_cut = set()
-        for name in members:
+        for name in pair if fw else members:
             for p in T.devices[name]["ports"]:
                 idx += 1
                 k = str(idx)

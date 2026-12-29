@@ -168,7 +168,7 @@ function openPanel() {
   clearHL();
   ring.visible = false;
   panel.classList.add("open");
-  $("#results").style.display = "none";
+  FIND.close();
   $("#rail").classList.remove("open");
   controls.autoRotate = false;
   $("#tSpin").setAttribute("aria-pressed", "false");

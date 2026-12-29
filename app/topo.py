@@ -7,13 +7,29 @@ import re
 from . import config
 
 
+def one_each(links):
+    """Every link once, with the port names the devices use.
+
+    The port mapping writes a fibre port as "G1/1/1 (SFP)" from the far side and as "G1/1/1" on the
+    device itself, so a link between two such ports was in the list twice, once with a port name no
+    device has."""
+    out, seen = [], set()
+    for L in links:
+        L = {**L, "ap": re.sub(r"\s*\(SFP\)$", "", str(L["ap"] or "")), "bp": re.sub(r"\s*\(SFP\)$", "", str(L["bp"] or ""))}
+        key = tuple(sorted([(L["a"], L["ap"]), (L["b"], L["bp"])]))
+        if key not in seen:
+            seen.add(key)
+            out.append(L)
+    return out
+
+
 class Topology:
     def __init__(self, data):
         self.data = data
         self.root = data.get("root")
         self.sites = {s["key"]: s for s in data["sites"]}
         self.devices = {d["name"]: d for d in data["devices"]}
-        self.links = data["links"]
+        self.links = data["links"] = one_each(data["links"])
         self.hosts = data["hosts"]
         for h in self.hosts:
             h["key"] = f'{h["name"]}|{h["ip"] or ""}'

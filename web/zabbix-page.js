@@ -1,5 +1,5 @@
-/* The Zabbix page, its card in Settings, and the risks on the Overview and device pages.
-   Loaded last: it wraps route(), renderSettings() and renderDevice(). */
+/* The Zabbix page, its card in Settings, and the risks on the Overview.
+   Loaded after overview.js: it wraps route() and renderSettings(). */
 "use strict";
 
 const ZP = { st: null, at: 0, q: "", only: "" };
@@ -33,7 +33,7 @@ async function loadZabbix() {
 function fillRisks() {
   const Z = ZBX.now, s = ZP.st || {};
   $("#zxState").innerHTML = !Z.on
-    ? `Not connected. ${isAdmin() ? '<a href="#/settings">Connect it in Settings</a>' : "An administrator can connect it in Settings."}`
+    ? `Not connected. ${isAdmin() ? '<a href="#/settings/zabbix">Connect it in Settings</a>' : "An administrator can connect it in Settings."}`
     : Z.ok === false
       ? `<span class="err">No contact: ${esc(Z.error || "")}</span>`
       : `${Z.demo ? "Demo data" : `Version ${esc(s.version || "")}`}, last read ${esc(new Date(Z.polled || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}${s.url ? `. <a href="${esc(s.url)}" target="_blank" rel="noopener">Open Zabbix</a>` : ""}`;
@@ -93,7 +93,7 @@ renderSettings = async function () {
   await _settingsZ();
   if (!isAdmin() || !$(".grid2")) return;
   const c = (await api("/api/settings")).zabbix || {};
-  $(".grid2").insertAdjacentHTML("afterbegin", `<div class="card" id="zxCard"><h3>Zabbix</h3><form id="zxSet">
+  $(".grid2").insertAdjacentHTML("afterbegin", `<div class="card" id="zxCard" data-tab="zabbix"><h3>Zabbix</h3><form id="zxSet">
     <p class="muted" style="margin-top:0">Marks a device red and opens a popup when Zabbix reports a risk on it. Nothing shows while all is well.</p>
     <div class="form-row"><label class="st"><input type="checkbox" name="enabled" ${c.enabled ? "checked" : ""}> On</label></div>
     <div class="form-row"><label style="flex:1">Zabbix address<input name="url" value="${esc(c.url || "")}" placeholder="http://10.2.1.50/zabbix" inputmode="url"></label></div>
@@ -107,6 +107,7 @@ renderSettings = async function () {
       <label class="st"><input type="checkbox" name="verify_tls" ${c.verify_tls !== false ? "checked" : ""}> Check the certificate (https)</label></div>
     <div class="form-row"><label class="st"><input type="checkbox" name="trust_ping" ${c.trust_ping !== false ? "checked" : ""}> Count a device as up when Zabbix reaches it and this server does not</label></div>
     <div class="form-row"><button class="btn primary">Save</button><button type="button" class="btn" id="zxTest">Test connection</button></div><p class="muted" id="zxOut" role="status" style="margin:0"></p></form></div>`);
+  settingsTab();
   const read = () => Object.fromEntries([...$("#zxSet").elements].filter((i) => i.name).map((i) => [i.name, i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value.trim()]));
   const say = (t, bad) => { $("#zxOut").textContent = t; $("#zxOut").className = bad ? "err" : "muted"; };
   const state = ZBX.now;
@@ -124,13 +125,6 @@ renderSettings = async function () {
     const r = await api("/api/zabbix/test", { method: "POST", body: read() }).catch((e) => ({ ok: false, error: e.message }));
     say(r.ok ? `Zabbix ${r.version} answers. ${r.hosts} hosts, ${r.matched} of them on the map, ${r.problems} open risk${r.problems === 1 ? "" : "s"}. ${r.note || ""}` : r.error, !r.ok || !!r.note);
   };
-};
-
-/* ---------------- device page ---------------- */
-const _deviceZ = renderDevice;
-renderDevice = async function (name, soft) {
-  await _deviceZ(name, soft);
-  if (!soft && $("#devLive")) ZBX.sheet(name, $("#devLive").parentElement, $("#devLive"));
 };
 
 /* ---------------- overview ---------------- */

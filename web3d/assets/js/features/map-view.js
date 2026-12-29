@@ -725,7 +725,7 @@ const MAP = (() => {
       "beforeend",
       `<div class="mstat" style="--st:${css(ST_COL[M.status])}"><i></i>${esc(statusText(M))}</div>
        ${gs.exact ? "" : `<p class="mnote">This position is approximate${LV.me && LV.me.role === "admin" ? ". Set the exact spot on the map." : "."}</p>`}
-       <div class="mact"><button type="button" class="go" data-min="${esc(s.key)}">Open site topology</button>${
+       <div class="mact"><button type="button" class="go" data-min="${esc(s.key)}">Open site topology</button>${/^X-/.test(s.key) ? "" : `<a href="${esc(NET.url.site(s.key))}">Open its page</a>`}${
          LV.me && LV.me.role === "admin" ? `<button type="button" data-mpos="${esc(s.key)}">Set position</button>` : ""
        }<a href="https://www.google.com/maps?q=${gs.lat},${gs.lon}" target="_blank" rel="noopener">Google Maps</a></div>`,
     );
@@ -837,7 +837,7 @@ const MAP = (() => {
     current = null;
     panel.classList.add("open");
     $("#hint").style.opacity = 0;
-    $("#results").style.display = "none";
+    FIND.close();
     $("#rail").classList.remove("open");
     mark(s);
     renderSiteMap(s);
@@ -1580,7 +1580,7 @@ const MAP = (() => {
     L.line.style.display = show ? "" : "none";
   }
   // the fixed chrome: labels never sit under a panel, the rail or the legend
-  const HUD_SEL = ["#shell", "#search", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar", "#incbar", "#mapStyle", "#mapNav", "#mapFoot", "#zxPop"];
+  const HUD_SEL = ["#shell", ".tb-find", "#modes", "#rail", ".dock", "#live", "#home", "#hint", "#panel", "#isoBar", "#incbar", "#mapStyle", "#mapNav", "#mapFoot", "#zxPop"];
   let hudCache = [],
     hudAt = -1e9;
   function hudBoxes() {
@@ -1850,7 +1850,7 @@ if (MAP) {
   };
   $("#isoBack").addEventListener("click", () => exitSite(true));
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || !ISO.s || document.activeElement === $("#q"))
+    if (ev.key !== "Escape" || !ISO.s || document.activeElement === $("#gq"))
       return;
     if (panel.classList.contains("open")) return; // the first Escape closes the panel
     exitSite(true);
@@ -1870,19 +1870,11 @@ if (MAP) {
   );
   // open on the map unless the address asks for the network view
   const want = new URLSearchParams(location.search).get("view");
-  if (want !== "network" && want !== "physical") {
+  if (!["network", "physical", "failure", "flows"].includes(want)) {
     setMode("map");
     const at = new URLSearchParams(location.search).get("site");
     if (at && MAP.marks[at]) setTimeout(() => MAP.openSite(sites[at]), 700);
   }
-  // ?dev=NAME and ?host=NAME|IP open that object inside its site; the Zabbix popups link here
-  const one = new URLSearchParams(location.search);
-  const target = one.get("dev") || one.get("host");
-  if (target)
-    setTimeout(() => {
-      RISK.show({ key: target });
-      history.replaceState(null, "", "/3d/");
-    }, 900);
   $("#b2d").addEventListener("click", () => (location.href = "/#/map"));
   MAP.onEnterSite = (s) => enterSite(s);
   const show = (m, view) => () => {

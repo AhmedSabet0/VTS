@@ -1,9 +1,4 @@
 /* Narrow desktops: the centred search box yields to the status card on the right */
-@media (min-width: 861px) {
-  #search {
-    width: clamp(240px, calc(100vw - 700px), 440px);
-  }
-}
 @media (min-width: 861px) and (max-width: 1100px) {
   .seg button {
     padding: 7px 10px;
@@ -29,9 +24,6 @@
   }
   #brand p {
     display: none;
-  }
-  #search {
-    top: 44px;
   }
   #rail {
     top: 96px;

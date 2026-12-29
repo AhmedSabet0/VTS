@@ -48,23 +48,13 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 
 /* page */
 #app { padding: var(--bar-h) 0 0 var(--nav-w); min-height: 100%; }
-.tb-find { position: relative; flex: 1 1 220px; max-width: 420px; }
-.tb-find input { width: 100%; height: 34px; padding: 0 12px 0 34px; background: var(--nt-sunk); border-color: var(--line); border-radius: 8px; font-size: 13px; }
-.tb-find input:focus { background: #fff; }
-.tb-find > svg { position: absolute; left: 10px; top: 9px; width: 16px; height: 16px; fill: none; stroke: var(--nt-text-3); stroke-width: 2; stroke-linecap: round; }
-.tb-hits { position: absolute; left: 0; top: 39px; width: max(100%, 400px); max-height: 60vh; overflow-y: auto; padding: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--nt-r2); box-shadow: var(--nt-float); }
-.tb-hits a { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: var(--nt-r); color: var(--text); }
-.tb-hits a:hover, .tb-hits a.on { background: var(--nt-tint); text-decoration: none; }
-.tb-hits b { font-weight: 600; font-size: 13px; }
-.tb-hits span { color: var(--nt-text-3); font-size: 12px; }
-.tb-hits code { margin-left: auto; font: 12.5px var(--nt-mono); color: var(--muted); }
-.tb-hits p { margin: 0; padding: 8px 10px; color: var(--muted); }
 .cnt { background: var(--panel2); border-radius: 9px; padding: 0 6px; font-size: 12px; margin-left: 3px; }
 .cnt:empty { display: none; }
 .tag { font-size: 12px; padding: 1px 7px; border-radius: 4px; background: var(--nt-cut-t); color: var(--muted); margin-left: 4px; }
 
 /* incident banner */
 .inc-banner { background: #a81f25; color: #fff; padding: 9px 20px; display: flex; flex-direction: column; gap: 6px; }
+.inc-banner a:not(.btn) { color: inherit; text-decoration: underline; }
 .inc-banner .row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .inc-banner .btn { margin-left: auto; background: #fff; border-color: #fff; color: #8f1c21; }
 .progress { flex: 0 0 160px; height: 7px; background: rgba(255,255,255,.28); border-radius: 4px; overflow: hidden; }

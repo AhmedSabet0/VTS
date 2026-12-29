@@ -34,11 +34,13 @@ function head(kind, title, ip, color, whereHtml) {
     ${ip ? `<div class="ipline"><span class="ip">${esc(ip)}</span><button class="copy" type="button" data-copy="${esc(ip)}">Copy</button></div>` : ""}
     ${whereHtml ? `<div class="where">${whereHtml}</div>` : ""}`;
 }
+/* the page that has everything about a thing: graphs, events, its lists and its settings */
+const pageLink = (href) => ` · <a href="${esc(href)}">Open its page</a>`;
 function deviceWhere(d) {
   const site = `Site: <button type="button" data-site="${esc(d.site.key)}">${esc(d.site.title)}</button>`;
   if (d.ghost) return site + " · no port mapping file yet, showing what other devices say about it";
   if (!d.hidden && d.kind !== "ext")
-    return site + ` · <button type="button" data-fail="${esc(d.name)}">Test its failure</button>`;
+    return site + ` · <button type="button" data-fail="${esc(d.name)}">Test its failure</button>` + pageLink(NET.url.dev(d.name));
   return site;
 }
 /* the front of the device, port for port: the copper sockets, then the fibre cages, first number on
@@ -149,7 +151,7 @@ function renderEndpoint(e) {
     e.name,
     e.ip,
     e.color,
-    `Site: <button type="button" data-site="${esc(e.site.key)}">${esc(e.site.title)}</button>${e.room ? " · " + esc(e.room) : ""}`
+    `Site: <button type="button" data-site="${esc(e.site.key)}">${esc(e.site.title)}</button>${e.room ? " · " + esc(e.room) : ""}${pageLink(NET.url.host(e.name + "|" + (e.ip || "")))}`
   );
   const kv = [
     ["VLAN", e.vlan],
@@ -179,12 +181,14 @@ function siteWhere(s) {
         " network devices · " +
         s.endpoints.length +
         " connected hosts";
+  if (/^X-/.test(s.key)) return what;
   if (PATH_SITES.includes(s.key))
     return (
       what +
+      pageLink(NET.url.site(s.key)) +
       ` · <button type="button" data-pathfrom="${s.key}">Path from here to another site</button>`
     );
-  return what;
+  return what + pageLink(NET.url.site(s.key));
 }
 function renderSite(s) {
   head(
@@ -297,7 +301,7 @@ function select(o, opts) {
   clearHL();
   panel.classList.add("open");
   $("#hint").style.opacity = 0;
-  $("#results").style.display = "none";
+  FIND.close();
   document
     .querySelectorAll("#sites button")
     .forEach((b) => b.classList.toggle("on", b.dataset.site === (o.site ? o.site.key : o.key)));
@@ -371,15 +375,10 @@ panel.addEventListener("click", (ev) => {
   if (t.dataset.inspect) return select(devs[t.dataset.inspect], { inspect: true });
   if (t.dataset.failhome) return showFailHome();
   if (t.dataset.copy) {
-    navigator.clipboard
-      .writeText(t.dataset.copy)
-      .then(() => {
-        t.textContent = "Copied";
-        setTimeout(() => (t.textContent = "Copy"), 1200);
-      })
-      .catch(() => {
-        t.textContent = "Select the IP to copy";
-      });
+    SHELL.copy(t.dataset.copy).then((ok) => {
+      t.textContent = ok ? "Copied" : "Select the IP to copy";
+      if (ok) setTimeout(() => (t.textContent = "Copy"), 1200);
+    });
     return;
   }
   if (t.dataset.site) return select(sites[t.dataset.site]);

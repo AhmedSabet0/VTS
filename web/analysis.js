@@ -34,10 +34,9 @@ async function renderAnalysis(selId) {
   ]);
   AN.list = list;
   if (!AN.sel && list.length) AN.sel = list[0].id;
-  $("#view").innerHTML = `<div class="page-h"><h2>Analysis</h2>
-      <span class="muted">Root causes found by correlating syslog, SNMP traps, polling, SD-WAN tunnels and the topology.</span><span class="grow"></span>
+  $("#view").innerHTML = `<div class="page-h"><h2>Root cause</h2><span class="grow"></span>
       ${sc.demo && isAdmin() ? `<select id="scSel"><option value="">Demo scenario…</option>${Object.entries(sc.scenarios).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>` : ""}
-      <span class="ai-pill ${ai.enabled ? (ai.ok === false ? "bad" : "on") : ""}" title="${esc(ai.error || "")}">AI: ${ai.enabled ? esc(ai.model) + (ai.busy ? " (thinking…)" : "") : "not configured"}</span>
+      <span class="ai-pill ${ai.enabled ? (ai.ok === false ? "bad" : "on") : ""}" title="${esc(ai.error || "")}">${ai.enabled ? "AI: " + esc(ai.model) + (ai.busy ? " (thinking…)" : "") : "AI is off"}</span>
       <div class="seg"><button data-st="open" class="${AN.status === "open" ? "on" : ""}">Open</button><button data-st="all" class="${AN.status === "all" ? "on" : ""}">Last 72 h</button></div></div>
     <div class="an-grid"><div class="an-list" id="anList"></div>
       <div class="an-main"><div class="tabs"><button data-tab="finding" class="${AN.tab === "finding" ? "on" : ""}">Finding</button>
@@ -85,8 +84,8 @@ async function fillMain(soft) {
   body.innerHTML = `<div class="card f-head"><div class="fc-top">${sevChip(f.severity)}<span class="kind">${esc(KIND[f.kind] || f.kind)}</span>
         <span class="muted">${esc(siteName(f.site))} · started ${esc(fmtTime(f.started))}${f.ended ? ` · resolved ${esc(fmtTime(f.ended))}` : ""}</span></div>
       <h3>${esc(f.title)}</h3>
-      <div class="root"><span class="muted">Root cause</span> <b class="mono">${esc(f.root || "")}</b>
-        <a href="/3d/" class="btn small">3D map</a>${d.incident ? ` <a class="btn small" href="#/incident/${d.incident}">Cable plan (incident ${d.incident})</a>` : ""}</div>
+      <div class="root"><span class="muted">Root cause</span> <b>${NET.data.devs.has(String(f.root || "").split(/[ |]/)[0]) ? `<a href="#/device/${encodeURIComponent(String(f.root).split(/[ |]/)[0])}">${esc(f.root)}</a>` : esc(f.root || "")}</b>
+        ${NET.data.devs.has(String(f.root || "").split(/[ |]/)[0]) ? `<a href="${NET.url.mapDev(String(f.root).split(/[ |]/)[0])}" class="btn small">Show in 3D</a>` : ""}${d.incident ? ` <a class="btn small" href="#/incident/${d.incident}">Cable plan (incident ${d.incident})</a>` : ""}</div>
       <p class="sum">${esc(d.summary || "")}</p>
       ${(d.actions || []).length ? `<h4>What to do</h4><ol class="acts">${d.actions.map((a) => `<li>${esc(a)}</li>`).join("")}</ol>` : ""}
       ${(imp.devices || []).length || (imp.hosts || []).length || (imp.sites || []).length ? `<h4>Impact</h4><div class="chips">
@@ -100,7 +99,7 @@ async function fillMain(soft) {
         : '<p class="muted">The model reads this finding, checks it against the logs, the tunnels and the path, and writes the root cause, the evidence and the steps in plain language.</p>'}</div></div>
     <div class="card"><h3>Evidence (${ev.length})</h3>
       <table class="ev"><tr><th>Time</th><th>Device</th><th>Port</th><th>Code</th><th>Message</th></tr>
-      ${ev.map((e) => `<tr class="k-${esc(e.kind)}"><td class="mono">${esc(fmtClock(e.ts))}</td><td>${e.device ? `<a href="#/logs" data-logdev="${esc(e.device)}">${esc(e.device)}</a>` : ""}</td>
+      ${ev.map((e) => `<tr class="k-${esc(e.kind)}"><td class="mono">${esc(fmtClock(e.ts))}</td><td>${e.device ? `<a href="#/logs?device=${encodeURIComponent(e.device)}">${esc(e.device)}</a>` : ""}</td>
         <td class="mono">${esc(e.port || "")}</td><td class="mono">${esc(e.kind === "change" ? "CONFIG" : e.code || (e.kind === "metric" ? "measured" : ""))}</td><td>${esc(e.msg || "")}</td></tr>`).join("")
         || '<tr><td colspan="5" class="muted">No log lines yet. The finding comes from polling; syslog from the devices adds evidence here.</td></tr>'}</table></div>`;
   if (soft) $("#anBody").scrollTop = top;
@@ -113,7 +112,6 @@ async function fillMain(soft) {
     } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
     AN.busy = false; $("#aiBtn").disabled = false; refreshList();
   };
-  $$("[data-logdev]").forEach((a) => (a.onclick = () => { LG.device = a.dataset.logdev; LG.q = ""; }));
 }
 function traceHtml(r) {
   if (!r.trace || !r.trace.length) return "";
@@ -158,11 +156,12 @@ const ETYPES = ["link_down", "link_up", "link_admin_down", "ospf_down", "bgp_dow
   "temperature", "stack", "stp", "mac_flap", "err_disable", "dup_ip", "cpu_high", "auth_fail", "account_locked", "config_change",
   "ha_failover", "vpn_down", "backup_fail", "backup_warning", "service_fail", "disk", "ntp", "other"];
 async function renderLogs() {
+  // #/logs?device=NAME and ?site=KEY open the log of that one
+  for (const k of ["device", "site", "q"]) if (QUERY.has(k)) LG[k] = QUERY.get(k);
   const st = await api("/api/logs/stats");
   const sites = Object.keys(SITE).sort();
   $("#view").innerHTML = `<div class="page-h"><h2>Logs</h2>
-      <span class="muted">${st.last_hour} events in the last hour · ${st.received} since start · ${st.unknown_sources} from unknown senders ·
-        syslog on UDP/TCP ${st.syslog_port}, traps on UDP ${st.trap_port} (inside the container)</span></div>
+      <p class="lead">What the devices report themselves: ${st.last_hour} event${st.last_hour === 1 ? "" : "s"} in the last hour, ${st.received} since NetTwin started${st.unknown_sources ? `, ${st.unknown_sources} from senders it does not know` : ""}.</p></div>
     <form id="lgForm" class="form-row lg-filters">
       <input name="q" placeholder="Search text or code" value="${esc(LG.q)}" style="width:220px">
       <input name="device" placeholder="Device" value="${esc(LG.device)}" list="devList" style="width:220px">
@@ -175,9 +174,9 @@ async function renderLogs() {
       <button class="btn primary">Search</button><button type="button" class="btn" id="lgClear">Clear</button></form>
     <div class="card" style="padding:0"><table class="logs" id="lgTable"></table></div>`;
   const f = $("#lgForm");
-  f.onsubmit = (e) => { e.preventDefault(); readLogForm(); loadLogs(); };
+  f.onsubmit = (e) => { e.preventDefault(); readLogForm(); QUERY = new URLSearchParams(Object.entries({ q: LG.q, device: LG.device, site: LG.site }).filter((x) => x[1])); keepQuery(); loadLogs(); };
   f.elements.live.onchange = () => { LG.live = f.elements.live.checked; };
-  $("#lgClear").onclick = () => { Object.assign(LG, { q: "", device: "", site: "", etype: "", max_sev: "" }); renderLogs(); };
+  $("#lgClear").onclick = () => { Object.assign(LG, { q: "", device: "", site: "", etype: "", max_sev: "" }); QUERY = new URLSearchParams(); keepQuery(); renderLogs(); };
   await loadLogs();
   LG.timer = setInterval(() => { if (LG.live && ROUTE === "logs" && !document.activeElement.closest("form")) loadLogs(); }, 5000);
 }
@@ -192,11 +191,10 @@ async function loadLogs() {
   const t = $("#lgTable"); if (!t) return;
   t.innerHTML = `<tr><th>Time</th><th>Device</th><th>Port</th><th>Sev</th><th>Type</th><th>Code</th><th>Message</th></tr>` + (rows.map((r) =>
     `<tr class="s${r.severity}"><td class="mono">${esc(new Date(r.ts).toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }))}</td>
-      <td>${r.device ? `<a href="#" data-dev="${esc(r.device)}">${esc(r.device)}</a>` : `<span class="muted">${esc(r.src)}</span>`}</td>
-      <td class="mono">${esc(r.port || "")}</td><td><span class="lsev s${r.severity}">${esc(r.sev)}</span></td><td>${esc(r.etype)}</td>
+      <td>${r.device ? devLink(r.device) : `<span class="muted">${esc(r.src)}</span>`}</td>
+      <td>${r.port ? portLink(r.device, r.port, true) : ""}</td><td><span class="lsev s${r.severity}">${esc(r.sev)}</span></td><td>${esc(r.etype)}</td>
       <td class="mono small">${esc(r.code || "")}</td><td class="lmsg">${esc(r.msg)}</td></tr>`).join("")
-    || `<tr><td colspan="7" class="empty">No events match. Point the devices' syslog at this server (README, section "Logs").</td></tr>`);
-  $$("[data-dev]", t).forEach((a) => (a.onclick = (e) => { e.preventDefault(); LG.device = a.dataset.dev; renderLogs(); }));
+    || `<tr><td colspan="7" class="empty">No event matches. If the list is always empty, the devices do not send their syslog here yet: README, section 3.</td></tr>`);
 }
 
 /* ---------------- settings: logs, SD-WAN, AI ---------------- */
@@ -208,14 +206,14 @@ renderSettings = async function () {
   const L = s.logs || {}, W = s.sdwan || {}, A = s.ai || {};
   const grid = $(".grid2");
   grid.insertAdjacentHTML("beforeend", `
-  <div class="card"><h3>Log collection</h3><form id="lgSet">
+  <div class="card" data-tab="logs"><h3>Log collection</h3><form id="lgSet">
     <div class="form-row"><label class="st"><input type="checkbox" name="syslog" ${L.syslog ? "checked" : ""}> Syslog (UDP/TCP 514)</label>
       <label class="st"><input type="checkbox" name="traps" ${L.traps ? "checked" : ""}> SNMP traps (UDP 162)</label></div>
     <div class="form-row"><label>Trap community<input name="trap_community" value="${esc(L.trap_community || "")}"></label>
       <label>Keep logs<input name="log_days" type="number" value="${esc((s.keep || {}).log_days || 30)}" style="width:80px"> <span class="muted">days</span></label></div>
     <div class="form-row"><label class="st"><input type="checkbox" name="known_sources_only" ${L.known_sources_only ? "checked" : ""}> Drop logs from addresses that are not in the topology</label></div>
     <button class="btn primary">Save</button></form></div>
-  <div class="card"><h3>SD-WAN (vManage API)</h3><form id="wSet">
+  <div class="card" data-tab="sdwan"><h3>SD-WAN (vManage API)</h3><form id="wSet">
     <div class="form-row"><label class="st"><input type="checkbox" name="enabled" ${W.enabled ? "checked" : ""}> Read tunnels, control connections and alarms</label></div>
     <div class="form-row"><label>vManage URL<input name="url" value="${esc(W.url || "")}" placeholder="https://100.64.10.2" style="width:240px"></label>
       <label>Every<input name="interval" type="number" value="${esc(W.interval || 120)}" style="width:80px"> <span class="muted">s</span></label></div>
@@ -223,7 +221,7 @@ renderSettings = async function () {
     <div class="form-row"><label>Tunnel loss alarm<input name="loss_pct" type="number" step="any" value="${esc(W.loss_pct)}" style="width:80px"> <span class="muted">%</span></label>
       <label>Tunnel latency alarm<input name="latency_ms" type="number" value="${esc(W.latency_ms)}" style="width:90px"> <span class="muted">ms</span></label></div>
     <div class="form-row"><button class="btn primary">Save</button><span class="muted" id="wStat"></span></div></form></div>
-  <div class="card"><h3>AI assistant (local model)</h3><form id="aiSet">
+  <div class="card" data-tab="ai"><h3>AI assistant (local model)</h3><form id="aiSet">
     <p class="muted">An OpenAI-compatible server inside the network: Ollama, vLLM or llama.cpp. Nothing leaves the network.</p>
     <div class="form-row"><label class="st"><input type="checkbox" name="enabled" ${A.enabled ? "checked" : ""}> On</label>
       <label>Server URL<input name="url" value="${esc(A.url || "")}" style="width:240px"></label><label>Model<input name="model" value="${esc(A.model || "")}" style="width:150px"></label></div>
@@ -233,6 +231,7 @@ renderSettings = async function () {
     <div class="form-row"><label class="st"><input type="checkbox" name="auto_analyze" ${A.auto_analyze ? "checked" : ""}> Analyze new findings automatically from</label>
       <select name="min_severity">${["Warning", "Average", "High", "Disaster"].map((x) => `<option ${x === A.min_severity ? "selected" : ""}>${x}</option>`).join("")}</select></div>
     <div class="form-row"><button class="btn primary">Save</button><button type="button" class="btn" id="aiTest">Test connection</button><span class="muted" id="aiTestOut"></span></div></form></div>`);
+  settingsTab();
   $("#aiSet").elements.language.value = A.language || "ar";
   api("/api/sdwan").then((r) => { $("#wStat").textContent = r.status.ok === false ? `Error: ${r.status.error}` : r.status.polled ? `${r.tunnels.length} tunnels, polled ${since(r.status.polled)} ago` : ""; });
   const form = (f) => Object.fromEntries([...f.elements].filter((i) => i.name).map((i) => [i.name, i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value]));

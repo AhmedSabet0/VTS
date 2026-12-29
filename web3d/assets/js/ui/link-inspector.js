@@ -120,7 +120,7 @@ function selectLink(L, opts) {
   ring.visible = false;
   panel.classList.add("open");
   $("#hint").style.opacity = 0;
-  $("#results").style.display = "none";
+  FIND.close();
   $("#rail").classList.remove("open");
   document
     .querySelectorAll("#sites button")

@@ -72,7 +72,7 @@ function canalStrip() {
   if (lo < 4) land.forEach((s) => { if (s.bx < W / 2) s.bx += 4 - lo; });
   if (hi > W - 4) land.forEach((s) => { if (s.bx > W / 2) s.bx -= hi - W + 4; });
   const tip = (s) => s.risks && !s.bad.length ? `${s.risks} risk${s.risks > 1 ? "s" : ""} from Zabbix` : s.st === "bad" ? `${s.bad.length} device${s.bad.length > 1 ? "s" : ""} down` : s.st === "warn" ? `${s.hosts} host${s.hosts > 1 ? "s" : ""} down` : s.st === "ok" ? "all up" : "no live data";
-  const node = (s, shape, text) => `<a class="s ${s.st}" href="/3d/?site=${encodeURIComponent(s.key)}" aria-label="${esc(s.name)}, ${tip(s)}"><title>${esc(s.name)}: ${tip(s)}</title>${shape}${text}</a>`;
+  const node = (s, shape, text) => `<a class="s ${s.st}" href="#/site/${encodeURIComponent(s.key)}" aria-label="${esc(s.name)}, ${tip(s)}"><title>${esc(s.name)}: ${tip(s)}</title>${shape}${text}</a>`;
   return `<svg viewBox="0 0 ${W} 232" role="group" aria-label="Sites along the canal, Port Said to Suez">
     <path class="lake" d="M${X(76)} ${Y + 3}c4 14 26 16 34 0zM${X(97)} ${Y - 4}c26 -20 90 -22 ${X(121) - X(97)} 0l0 8c-40 22 -96 26 -${X(121) - X(97)} 0zM${X(121)} ${Y - 4}c18 -8 60 -10 ${X(134) - X(121)} 0l0 8c-24 9 -60 10 -${X(134) - X(121)} 0z"/>
     <path class="water" stroke-width="9" d="M${X(0) - 14} ${Y}H${X(162) + 8}"/><path class="water" stroke-width="5" d="M${X(60)} ${Y}c10 -13 20 -13 34 -13H${X(90)}c16 0 24 4 32 13"/>
@@ -83,6 +83,11 @@ function canalStrip() {
     ${east.concat(west).map((s) => node(s, `<circle cx="${s.x}" cy="${Y}" r="7"/>`, `<text x="${s.tx}" y="${s.ty}" text-anchor="middle">${esc(s.name)}</text>`)).join("")}
     ${land.map((s) => node(s, `<rect x="${s.bx - 8}" y="194" width="16" height="16" rx="4"/>`, `<text x="${s.bx}" y="226" text-anchor="middle" class="${s.dc ? "dc" : ""}">${esc(s.name)}</text>`)).join("")}</svg>`;
 }
+
+const problemHref = (p) => {
+  const [d, port] = String(p.obj || "").split("|"), h = NET.data.byKey.get(String(p.key || "").replace(/^host_down:/, ""));
+  return (NET.data.devs.has(d) ? (port ? NET.url.port(d, port) : NET.url.dev(d)) : h ? NET.url.host(h.key) : "/#/problems").slice(1);
+};
 
 /* the two transports of every branch, worst first */
 function wanRows() {
@@ -143,22 +148,24 @@ function renderOverview() {
   const wcell = (r, k, c) => r[k] == null ? '<span class="muted">none</span>' : `<span class="p ${r[k] === "down" ? "down" : ""}" style="--c:${c}">${r[k] === "down" ? "Down" : r["ms_" + k] != null ? Math.round(r["ms_" + k]) + " ms" : "Up"}</span>`;
   const y = scrollY;
   $("#view").innerHTML = `<div class="ov-top"><h2>${esc(headline(sites, probs.length))}<small>${esc(new Date(LIVE.time).toLocaleString([], { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }))}</small></h2>
-      <div class="ov-kpi">${kpi("/3d/", sok, sites.length, "Sites healthy", sok < sites.length)}${kpi("#/devices", up.length, mon.length, "Devices up", up.length < mon.length)}
+      <div class="ov-kpi">${kpi("#/sites", sok, sites.length, "Sites healthy", sok < sites.length)}${kpi("#/devices", up.length, mon.length, "Devices up", up.length < mon.length)}
         ${kpi("#/hosts", hup, hosts.length, "Hosts answering", hup < hosts.length)}${kpi("#/problems", probs.length, null, "Active problems", probs.length)}${avg != null ? kpi("#/devices", (Math.round(avg * 10) / 10) + '<i> ms</i>', null, "Average latency") : ""}</div></div>
-    <div class="card ov-canal"><div class="ov-h"><h3>Sites along the canal</h3><span class="muted">East bank above, west bank below</span><a href="/3d/">Open the map</a></div>${canalStrip()}</div>
+    <nav class="tasks" aria-label="Common tasks"><button type="button" id="ovFind">Find a device, IP or cable</button><a href="/3d/?view=sim">Test a connection</a><a href="/3d/?view=failure">See what fails if a device goes down</a><a href="#/cables?show=free">Find a free port</a><a href="#/vlans">Look up a VLAN or subnet</a></nav>
+    <div class="card ov-canal"><div class="ov-h"><h3>Sites along the canal</h3><span class="muted">East bank above, west bank below. Pick a site to open it.</span><a href="/3d/">Open the map</a></div>${canalStrip()}</div>
     <div class="ov-grid"><div>
       <div class="card"><div class="ov-h"><h3>Active problems</h3><a href="#/problems">All problems</a></div>
-        ${probs.length ? `<div class="ov-list">${probs.slice(0, 8).map((p) => `<a href="#/problems"><span><i class="sev ${esc(p.severity)}">${esc(p.severity)}</i></span><span>${esc(p.title)} <em>${esc(siteName(p.site))}</em></span><em>${since(p.started)}</em></a>`).join("")}</div>`
+        ${probs.length ? `<div class="ov-list">${probs.slice(0, 8).map((p) => `<a href="${esc(problemHref(p))}"><span><i class="sev ${esc(p.severity)}">${esc(p.severity)}</i></span><span>${esc(p.title)} <em>${esc(siteName(p.site))}</em></span><em>${since(p.started)}</em></a>`).join("")}</div>`
           : `<p class="ov-none">${ZBX.now.problems.length ? "NetTwin's own checks find nothing wrong." : "Nothing is wrong right now."}${last ? ` The last problem ended ${since(last.ended)} ago: ${esc(last.title)}.` : ""}</p>`}</div>
       <div class="card"><div class="ov-h"><h3>Slowest to answer</h3><span class="muted">Ping</span></div><div class="ov-bars">${bars("rtt", " ms", Math.max(20, slow.length ? slow[0].rtt : 0), T.latency_ms * 0.6, T.latency_ms)}</div></div>
       <div class="card"><div class="ov-h"><h3>Latest events</h3><a href="#/logs">All logs</a></div>
-        ${OV.logs.length ? `<div class="ov-list">${OV.logs.map((e) => `<div><em>${fmtClock(e.ts)}</em><span>${esc(e.msg)} <em class="mono">${esc(e.code || "")}</em></span><em>${esc(e.device || e.src)}</em></div>`).join("")}</div>` : `<p class="muted">No syslog or trap in the last 24 hours.</p>`}</div>
+        ${OV.logs.length ? `<div class="ov-list">${OV.logs.map((e) => `<div><em>${fmtClock(e.ts)}</em><span>${esc(e.msg)}</span><em>${e.device ? devLink(e.device) : esc(e.src)}</em></div>`).join("")}</div>` : `<p class="muted">No syslog or trap in the last 24 hours.</p>`}</div>
     </div><div>
       <div class="card"><div class="ov-h"><h3>WAN links</h3><span class="muted">${wanUp} of ${wan.length * 2} up</span></div>
-        <table class="ov-wan"><tr><th>Site</th><th>MPLS</th><th>Private1</th><th>Loss</th></tr>${wan.slice(0, all ? 99 : 7).map((r) => `<tr><td><a href="/3d/?site=${encodeURIComponent(r.site)}">${esc(siteName(r.site))}</a></td><td>${wcell(r, "MPLS", "#d98200")}</td><td>${wcell(r, "Private1", "#7a4fc0")}</td><td>${r.loss != null ? (Math.round(r.loss * 10) / 10) + "%" : ""}</td></tr>`).join("")}</table>
+        <table class="ov-wan"><tr><th>Site</th><th>MPLS</th><th>Private1</th><th>Loss</th></tr>${wan.slice(0, all ? 99 : 7).map((r) => `<tr><td>${siteLink(r.site)}</td><td>${wcell(r, "MPLS", "#d98200")}</td><td>${wcell(r, "Private1", "#7a4fc0")}</td><td>${r.loss != null ? (Math.round(r.loss * 10) / 10) + "%" : ""}</td></tr>`).join("")}</table>
         ${wan.length > 7 ? `<button type="button" class="btn small" id="ovWan" style="margin-top:8px">${all ? "Show fewer" : `Show all ${wan.length} sites`}</button>` : ""}</div>
       <div class="card"><div class="ov-h"><h3>Busiest devices</h3><span class="muted">CPU</span></div><div class="ov-bars">${bars("cpu", "%", 100, 70, 90)}</div></div>
     </div></div>`;
+  $("#ovFind").onclick = () => FIND.open();
   if ($("#ovWan")) $("#ovWan").onclick = () => { OV.allWan = !OV.allWan; renderOverview(); };
   scrollTo(0, y);
 }

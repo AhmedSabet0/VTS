@@ -116,7 +116,7 @@
 #shell nav b:empty { display: none; }
 #shell nav b.alarm { background: var(--nt-bad); }
 #shell nav b.note { background: #b96b00; }
-@media (max-height: 700px) {
+@media (max-height: 800px) {
   #shell nav a { min-height: 40px; gap: 2px; font-size: 10.5px; }
   #shell nav svg { width: 17px; height: 17px; }
   #shell nav hr { margin: 3px 0; }
@@ -165,7 +165,8 @@
 .tb-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .tb-live.poll { color: #844d00; background: var(--nt-warn-t); }
 .tb-live.off { color: #8f1c21; background: var(--nt-bad-t); }
-.tb-demo { padding: 2px 9px; border-radius: 12px; font-size: 12px; font-weight: 500; color: #844d00; background: var(--nt-warn-t); white-space: nowrap; }
+a.tb-demo:hover { text-decoration: underline; }
+.tb-demo { text-decoration: none; padding: 2px 9px; border-radius: 12px; font-size: 12px; font-weight: 500; color: #844d00; background: var(--nt-warn-t); white-space: nowrap; }
 .tb-user { position: relative; }
 .tb-user > button {
   display: grid;
@@ -201,6 +202,42 @@
   #topbar { gap: 10px; padding: 0 10px; }
 }
 
+/* ---------------------------------------------------------------- the search box, on every page (net.js) */
+kbd { display: inline-block; padding: 0 6px; border: 1px solid var(--nt-line); border-bottom-width: 2px; border-radius: 5px; background: var(--nt-card); color: var(--nt-text-2); font: 500 12px/18px var(--nt-sans); white-space: nowrap; }
+.tb-find { position: relative; flex: 1 1 220px; max-width: 460px; min-width: 130px; z-index: 12; }
+.tb-find input { width: 100%; height: 36px; box-sizing: border-box; padding: 0 62px 0 34px; background: var(--nt-sunk); border: 1px solid #a9c9de; border-radius: 8px; color: var(--nt-text); font: 13.5px var(--nt-sans); text-overflow: ellipsis; }
+.tb-find input::placeholder { color: var(--nt-text-3); }
+.tb-find input::-webkit-search-cancel-button { display: none; }
+.tb-find input:focus { background: #fff; outline: 2px solid var(--nt-accent); outline-offset: -1px; }
+.tb-find > svg { position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; fill: none; stroke: var(--nt-text-3); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.tb-find > kbd { position: absolute; right: 8px; top: 8px; pointer-events: none; }
+.tb-find:focus-within > kbd { opacity: 0; }
+.tb-hits { position: absolute; left: 0; top: 41px; width: max(100%, 600px); max-width: calc(100vw - var(--nav-w) - 28px); max-height: min(74vh, 640px); box-sizing: border-box; overflow-y: auto; padding: 6px; background: var(--nt-card); border: 1px solid var(--nt-line); border-radius: var(--nt-r2); box-shadow: var(--nt-float); color: var(--nt-text); font: 13.5px/1.35 var(--nt-sans); }
+.tb-hits[hidden] { display: none; }
+.tb-hits h5 { display: flex; justify-content: space-between; margin: 0; padding: 10px 10px 4px; font: 500 12.5px var(--nt-sans); color: var(--nt-text-3); }
+.tb-hits h5 a { color: var(--nt-accent); }
+.tb-hits .hit { display: flex; align-items: stretch; border-radius: var(--nt-r); }
+.tb-hits .hit:hover { background: var(--nt-sunk); }
+.tb-hits .hit.on { background: var(--nt-tint); }
+.tb-hits .hit > a { display: flex; align-items: baseline; gap: 9px; flex: 1; min-width: 0; padding: 7px 10px; color: var(--nt-text); text-decoration: none; }
+.tb-hits .hit > a.alt { flex: none; padding: 7px 12px; color: var(--nt-accent); font-size: 12.5px; border-left: 1px solid transparent; }
+.tb-hits .hit > a.alt:hover { text-decoration: underline; }
+.tb-hits .hit b { flex: none; font-weight: 600; }
+.tb-hits .hit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nt-text-2); font-size: 13px; }
+.tb-hits .hit code { flex: none; font: 13px var(--nt-mono); color: var(--nt-text-2); }
+.tb-hits p { margin: 0; padding: 10px; color: var(--nt-text-2); }
+.tb-hits .tip { border-top: 1px solid var(--nt-line-2); margin-top: 6px; }
+
+/* a small mark of the state beside a name */
+.sdot { display: inline-block; flex: none; width: 8px; height: 8px; margin: 0 8px 0 0; border-radius: 50%; background: #a9b8c5; }
+.tb-hits .sdot { margin: 0; align-self: center; }
+.sdot.up, .sdot.ok { background: var(--nt-ok); }
+.sdot.down, .sdot.bad, .sdot.shut { background: var(--nt-bad); }
+.sdot.warn { background: #e09112; }
+.sdot.unreachable { background: var(--nt-cut); }
+.sdot.idle, .sdot.listed, .sdot.unmonitored { background: none; box-shadow: inset 0 0 0 1.5px #a5b9c8; }
+.sdot.off { visibility: hidden; }
+
 /* the switch between the ways of looking at the topology */
 .tb-seg { display: inline-flex; flex: none; padding: 3px; gap: 2px; background: var(--nt-frame); border-radius: 8px; }
 .tb-seg button, .tb-seg a {
@@ -226,6 +263,12 @@
   #shell nav a { min-width: 66px; min-height: 48px; }
   #shell nav a.end { margin: 0; }
   .tb-stat a:not(.hot), .tb-live, .tb-demo { display: none; }
+  .tb-find > kbd { display: none; }
+  .tb-find input { padding-right: 10px; }
+  /* typing takes the whole bar */
+  .tb-find:focus-within { position: fixed; left: 8px; right: 8px; top: 7px; max-width: none; }
+  .tb-hits { position: fixed; left: 8px; right: 8px; top: 48px; width: auto; max-width: none; max-height: 60vh; }
+  .tb-hits .hit b { white-space: normal; flex: 0 1 auto; }
 }
 body.signed-out #shell, body.signed-out #topbar { display: none; }
 @media print { #shell, #topbar { display: none !important; } }

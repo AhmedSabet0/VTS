@@ -36,7 +36,9 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
 :focus-visible { outline: 2px solid var(--nt-accent); outline-offset: 2px; }
 
 /* floating cards */
-.glass, #results, #home, #menuBtn {
+.glass,
+#home,
+#menuBtn {
   background: var(--nt-card);
   border: 1px solid rgba(0, 86, 143, 0.14);
   border-radius: var(--nt-r2);
@@ -64,26 +66,6 @@ body { font-family: var(--f-body); color: var(--text); background: var(--sea); }
 }
 #modes .seg button:hover { color: var(--nt-text); background: none; }
 #modes .seg button[aria-pressed="true"] { background: var(--nt-card); color: var(--nt-accent); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 70, 120, 0.18); }
-#search { position: relative; left: auto; top: auto; transform: none; width: auto; flex: 1 1 200px; max-width: 380px; min-width: 130px; z-index: 12; }
-#q {
-  height: 34px;
-  padding: 0 12px 0 34px;
-  background: var(--nt-sunk);
-  border: 1px solid var(--nt-line);
-  border-radius: 8px;
-  font: 13px var(--nt-sans);
-  color: var(--nt-text);
-  backdrop-filter: none;
-}
-#q:focus { background: #fff; outline: 2px solid var(--nt-accent); outline-offset: -1px; }
-#q::placeholder { color: var(--nt-text-3); }
-#search svg { left: 10px; top: 9px; width: 16px; height: 16px; stroke: var(--nt-text-3); }
-#results { position: absolute; left: 0; top: 38px; width: max(100%, 400px); margin: 0; padding: 5px; overflow-y: auto; }
-#results button { border: 0; border-radius: var(--nt-r); padding: 7px 10px; }
-#results button:hover, #results button.on { background: var(--nt-tint); }
-#results b { font: 600 13px var(--nt-sans); }
-#results code { font: 12.5px var(--nt-mono); color: var(--nt-text-2); }
-#results span { font-size: 12px; color: var(--nt-text-3); }
 
 /* ------------------------------------------------ sites and legend */
 #rail {
@@ -185,7 +167,6 @@ body:has(#panel.open) #incbar { width: max-content; left: calc(50% + (var(--nav-
 @media (max-width: 860px) {
   #modes { overflow-x: auto; flex: 1 1 auto; flex-wrap: nowrap; justify-content: flex-start; scrollbar-width: none; }
   #modes .seg { flex: none; }
-  #search { flex: 0 0 120px; min-width: 0; }
   #rail { left: 8px; top: calc(var(--bar-h) + 8px) !important; bottom: auto; }
   #menuBtn { left: 8px; right: auto; top: calc(var(--bar-h) + 8px); padding: 7px 13px; font: 500 13px var(--nt-sans); text-transform: none; letter-spacing: 0; }
   body:has(#rail.open) #menuBtn { display: none; }

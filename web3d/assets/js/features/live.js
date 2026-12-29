@@ -355,7 +355,7 @@ function showIncident(id, focusStep, refresh) {
   }
   LV.incId = id;
   panel.classList.add("open");
-  $("#results").style.display = "none";
+  FIND.close();
   const D = devs[inc.device];
   const P = inc.plan || {};
   const site = sites[inc.site] ? sites[inc.site].title : inc.site;
@@ -364,7 +364,7 @@ function showIncident(id, focusStep, refresh) {
     inc.device,
     (live(inc.device) || {}).ip || (D && D.ip) || "",
     LC.down,
-    `Site: <button type="button" data-site="${esc(inc.site)}">${esc(site)}</button> · <a href="/#/incident/${inc.id}" target="_blank">Open in monitor to print</a>`
+    `Site: <button type="button" data-site="${esc(inc.site)}">${esc(site)}</button> · <a href="/#/incident/${inc.id}">Open its page to print</a>`
   );
   const steps = P.steps || [];
   const done = inc.steps_done,
@@ -491,7 +491,7 @@ renderDevice = function (d) {
     `<div class="sec lv-dev" style="--c:${col}"><h4>Live</h4>
       <div class="lv-badge"><i></i>${esc(STX[x.status] || x.status)}${x.maintenance ? " · maintenance" : ""}</div>
       <dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-      <div class="lv-links"><a href="/#/device/${encodeURIComponent(d.name)}" target="_blank">Graphs and SNMP settings</a>${
+      <div class="lv-links"><a href="${esc(NET.url.dev(d.name))}">Graphs, events and settings</a>${
         demo
           ? x.status === "down"
             ? `<button type="button" class="chip" data-lvdemo="restore" data-name="${esc(d.name)}">Restore (demo)</button>`
@@ -667,6 +667,7 @@ setInterval(() => {
   try {
     LV.me = await api("/api/me");
     SHELL.user(LV.me);
+    NET.setAdmin(LV.me.role === "admin");
   } catch (e) {
     return;
   }

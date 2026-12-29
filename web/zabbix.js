@@ -252,13 +252,6 @@ const ZBX = (() => {
     if (Z.on && Z.ok) write();
     draw(known !== null);
     known = ids;
-    const nav = document.querySelector('#shell [data-page="zabbix"]');
-    if (nav) {
-      nav.hidden = !Z.on;
-      const b = document.getElementById("nb-zabbix");
-      b.textContent = Z.ok === false ? "!" : Z.problems.length || "";
-      b.className = Z.ok === false ? "note" : "alarm";
-    }
     document.querySelectorAll("[data-zx-sheet]").forEach((el) => fill(el, el.dataset.zxSheet));
   }
   window.addEventListener("storage", (ev) => ev.key === KEY && (read(), draw())); // closed in another tab

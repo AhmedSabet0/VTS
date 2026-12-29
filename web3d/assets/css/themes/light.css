@@ -81,24 +81,12 @@
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
 }
 #tip code,
-#results code,
 .devlist code,
 .tbl td:nth-child(2) {
   color: #0b5cad;
 }
-#q {
-  background: #fff;
-  backdrop-filter: none;
-  border-radius: 3px;
-  font-family: var(--f-body);
-}
-#results button:hover,
-#results button.on {
-  background: #eef3f8;
-}
 #rail,
 .dock,
-#results,
 #home,
 #menuBtn {
   border-radius: 3px;
@@ -117,8 +105,7 @@
 #home,
 #menuBtn,
 .warn b,
-.vpn h5,
-#results b {
+.vpn h5 {
   letter-spacing: 0;
   text-transform: none;
 }

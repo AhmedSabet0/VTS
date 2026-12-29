@@ -16,6 +16,10 @@ const SHELL = (() => {
     hosts: '<rect x="3" y="4.5" width="18" height="11.5" rx="1.5"/><path d="M8.5 20h7M12 16v4"/>',
     analysis: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 11.5l2-2.5 2 2.5 2-3"/>',
     logs: '<path d="M5 3.5h14v17H5zM8.5 8h7M8.5 12h7M8.5 16h4"/>',
+    sites: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    cables: '<path d="M5 3.5v5M9 3.5v5M3.5 8.5h7v2.5a3.5 3.5 0 0 1-7 0zM7 14.5V17a3.5 3.5 0 0 0 7 0V8a3.2 3.2 0 0 1 6.4 0v12.5"/>',
+    vlans: '<rect x="3" y="3.5" width="18" height="5" rx="1.2"/><rect x="3" y="15.5" width="18" height="5" rx="1.2"/><path d="M7 8.5v7M12 8.5v7M17 8.5v7"/>',
+    help: '<circle cx="12" cy="12" r="8.7"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2.9-1.2 1.8M12 16.6v.1"/>',
     settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
   };
   const ITEMS = [
@@ -25,13 +29,14 @@ const SHELL = (() => {
     ["simulator", "Simulator", "/3d/?view=sim"],
     null,
     ["problems", "Problems", "/#/problems"],
-    ["zabbix", "Zabbix", "/#/zabbix"],
-    ["incidents", "Incidents", "/#/incidents"],
-    ["analysis", "Analysis", "/#/analysis"],
     ["logs", "Logs", "/#/logs"],
     null,
+    ["sites", "Sites", "/#/sites"],
     ["devices", "Devices", "/#/devices"],
     ["hosts", "Hosts", "/#/hosts"],
+    ["cables", "Cables", "/#/cables"],
+    ["vlans", "VLANs", "/#/vlans"],
+    ["help", "Help", "/#/help"],
     ["settings", "Settings", "/#/settings"],
   ];
   let H = {};
@@ -45,8 +50,8 @@ const SHELL = (() => {
       "afterbegin",
       `<aside id="shell"><a class="logo" href="/3d/"><img src="/static/get-group-logo.svg" alt="GET Group">NetTwin</a>
         <nav aria-label="Main">${ITEMS.map((x) =>
-          x ? `<a href="${x[2]}" data-page="${x[0]}"${x[0] === "settings" ? ' class="end" hidden' : x[0] === "zabbix" ? " hidden" : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${I[x[0]]}</svg>${x[1]}<b id="nb-${x[0]}"></b></a>` : "<hr>").join("")}</nav></aside>
-      <header id="topbar"><div id="tbMid"></div><div id="tbEnd"><div class="tb-stat" id="tbStat"></div><span class="tb-demo" id="tbDemo" hidden>Demo data</span><span class="tb-live" id="tbLive" title="">Live</span>
+          x ? `<a href="${x[2]}" data-page="${x[0]}"${x[0] === "help" ? ' class="end"' : x[0] === "settings" ? " hidden" : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${I[x[0]]}</svg>${x[1]}<b id="nb-${x[0]}"></b></a>` : "<hr>").join("")}</nav></aside>
+      <header id="topbar"><div id="tbMid"></div><div id="tbEnd"><div class="tb-stat" id="tbStat"></div><a class="tb-demo" id="tbDemo" href="/#/help" title="These numbers are made up, for trying NetTwin. For the real network set DEMO_MODE=0 on the server." hidden>Demo data</a><span class="tb-live" id="tbLive" title="">Live</span>
         <div class="tb-user"><button type="button" id="tbUser" aria-haspopup="true" aria-expanded="false" aria-label="Account">?</button>
           <div class="tb-menu" id="tbMenu" hidden><p id="tbWho"></p><button type="button" id="tbPw">Change password</button><button type="button" id="tbOut">Sign out</button></div></div></div></header>`,
     );
@@ -71,8 +76,10 @@ const SHELL = (() => {
   }
   function active(page) {
     document.querySelectorAll("#shell [data-page]").forEach((a) => {
-      if (a.dataset.page === page) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
+      if (a.dataset.page !== page) return a.removeAttribute("aria-current");
+      if (a.getAttribute("aria-current")) return;
+      a.setAttribute("aria-current", "page");
+      if (innerWidth <= 860) a.scrollIntoView({ block: "nearest", inline: "center" }); // the bar at the foot of a phone scrolls
     });
   }
   function user(me) {
@@ -86,22 +93,23 @@ const SHELL = (() => {
     const c = { up: 0, down: 0, unreachable: 0 };
     for (const d of Object.values(s.devices)) if (d.status in c) c[d.status]++;
     const hosts = Object.values(s.hosts).filter((h) => h.status === "down").length;
-    const chip = (n, label, col, href, bad) =>
-      `<a href="${href}" class="${n ? (bad ? "hot" : "") : "zero"}" style="--c:${col}" title="${n} ${label}"><b>${n}</b><span>${label}</span></a>`;
+    const chip = (n, label, col, href, bad, say) =>
+      `<a href="${href}" class="${n ? (bad ? "hot" : "") : "zero"}" style="--c:${col}" title="${n} ${say}. Click for the list."><b>${n}</b><span>${label}</span></a>`;
     el("tbStat").innerHTML =
-      chip(c.up, "up", "var(--nt-ok)", "/#/devices") +
-      chip(c.down, "down", "var(--nt-bad)", "/#/devices", true) +
-      chip(c.unreachable, "cut off", "var(--nt-cut)", "/#/devices") +
-      chip(hosts, "hosts down", "var(--nt-warn)", "/#/hosts");
+      chip(c.up, "up", "var(--nt-ok)", "/#/devices?status=up", 0, "devices answer") +
+      chip(c.down, "down", "var(--nt-bad)", "/#/devices?status=down", true, "devices are down") +
+      chip(c.unreachable, "cut off", "var(--nt-cut)", "/#/devices?status=unreachable", 0, "devices are cut off by another failure") +
+      chip(hosts, "hosts down", "var(--nt-warn)", "/#/hosts?status=down", 0, "hosts do not answer");
     const active_ = s.problems.filter((p) => !p.suppressed_by);
     const badge = (id, n, cls) => {
       const b = el("nb-" + id);
       b.textContent = n || "";
       b.className = cls;
     };
-    badge("problems", active_.length, active_.some((p) => ["High", "Disaster"].includes(p.severity)) ? "alarm" : "note");
-    badge("incidents", s.incidents.length, "alarm");
-    badge("analysis", (s.findings || []).length, "note");
+    // what NetTwin finds itself and what Zabbix reports, in one number
+    const z = s.zabbix && s.zabbix.on ? s.zabbix.problems : [];
+    badge("problems", active_.length + z.length, active_.some((p) => ["High", "Disaster"].includes(p.severity)) || z.some((p) => p.level >= 3) ? "alarm" : "note");
+    if (typeof NET !== "undefined") NET.setLive(s);
   }
   // how the numbers arrive: server push, polling, or not at all
   function source(kind) {
@@ -116,5 +124,26 @@ const SHELL = (() => {
     }[kind];
   }
   const wire = (o) => (H = o);
-  return { mount, wire, active, user, state, source, slot: () => el("tbMid") };
+  /* copy to the clipboard, also on a plain http:// address, where the browser has no clipboard API */
+  async function copy(text) {
+    try {
+      if (navigator.clipboard && isSecureContext) return await navigator.clipboard.writeText(text), true;
+    } catch (e) {
+      /* fall through to the older way */
+    }
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.style.cssText = "position:fixed;left:-99px;top:0;opacity:0";
+    document.body.append(t);
+    t.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (e) {
+      /* not allowed either */
+    }
+    t.remove();
+    return ok;
+  }
+  return { mount, copy, wire, active, user, state, source, slot: () => el("tbMid") };
 })();

@@ -407,15 +407,27 @@ async def post_sim_report(body: dict | None = None, u=Depends(current_user)):
 _PINGING = set()
 
 
+@functools.lru_cache(maxsize=1)
+def listed_ips():
+    """Every address of the IP list, also those of virtual machines, which no port leads to."""
+    try:
+        with open(os.path.join(WEB3D, "data", "network-data.js"), encoding="utf-8") as f:
+            text = f.read()
+        data = json.loads(text[text.index("{"):].rstrip().rstrip(";"))
+        return frozenset(r["ip"] for r in data["ip"].values() if r.get("ip"))
+    except (OSError, ValueError, KeyError):
+        return frozenset()
+
+
 @app.post("/api/tools/ping")
 async def tools_ping(body: dict, u=Depends(current_user)):
     ip = str((body or {}).get("ip") or "").strip()
     T = topo.TOPO
-    known = {d.get("ip") for d in T.devices.values()} | {h.get("ip") for h in T.hosts}
+    known = {d.get("ip") for d in T.devices.values()} | {h.get("ip") for h in T.hosts} | listed_ips()
     async with Session() as s:
         known |= set((await s.execute(select(DeviceCfg.ip))).scalars())
     if not ip or ip not in known:
-        raise HTTPException(400, "Only addresses of devices and hosts in the topology can be pinged")
+        raise HTTPException(400, "Only addresses in the port mapping, the IP list or the device settings can be pinged")
     if u.username in _PINGING:
         raise HTTPException(429, "A ping is already running")
     _PINGING.add(u.username)
@@ -424,9 +436,9 @@ async def tools_ping(body: dict, u=Depends(current_user)):
         if config.DEMO_MODE:
             group = [n for n, d in T.devices.items() if d.get("ip") == ip]
             if not group:
-                h = next(h for h in T.hosts if h.get("ip") == ip)
+                h = next((h for h in T.hosts if h.get("ip") == ip), {})
                 group = [c["dev"] for c in h.get("conns", [])]
-            alive, rtt, loss = poller.Demo.ping(group)
+            alive, rtt, loss = poller.Demo.ping(group) if group else (True, 0.8, 0.0)
         else:
             try:
                 alive, rtt, loss = (await poller.ping_many([ip], count=sent)).get(ip, (False, None, 1.0))

@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.6.0, 2026-12-29
+- **One search for everything, on every page (Ctrl K or /).** Sites, devices, hosts, addresses, subnets, ports ("SW03 1/0/7", "GigabitEthernet1/0/7"), cables by label or KNC number, VLANs, and tasks such as "free port". Every result has its live state. An address nobody has shows the VLAN and the site it falls in. On the 3D page a result is shown in place: a cable is lit from end to end.
+- **A page for each thing, and every name is a link to it**: Sites, Devices, Hosts, Cables, VLANs, and one page for each site, device, host and VLAN. The page of a site shows its devices as they stand in the rack.
+- **The front of a device, with the live state of every port.** Picking a port shows its cable from one end to the other, its label, its VLAN, its traffic, and the port to move it to if the device fails. The settings of a device moved to a tab of their own, behind Summary, Ports, Hosts and Events.
+- The 68 virtual machines and 6 other addresses that are in the IP list only are in the lists and the search now. They are not pinged by themselves; **Ping it now** on their page does.
+- Lists sort by any column, keep their filters in the address, and download what is shown as CSV. The counts in the top bar open the list they count.
+- Problems, Root cause (was Analysis), Incidents, Zabbix and History are the tabs of one section. Settings is split the same way.
+- **Help**: where to find what, what each state and word means, and the keys.
+- Plainer words: "Cut off" everywhere for a device behind a failed one, "Acknowledge" for "Ack", "What if it fails?" for "Failure drill".
+- Fixed: **a false alarm on the second firewall of an HA pair.** The pair answers SNMP on one address with the ports of the active unit, and those were taken for the partner too, whose cables go elsewhere. When the first access switch failed, the second firewall was reported with ports down. A read now counts for the active unit only.
+- Fixed: 7 fibre links were in the topology twice, once under a port name no device has ("G1/1/1 (SFP)"). There are 128 links between devices, not 135.
+- Fixed: Copy did nothing on a plain http:// address, where browsers have no clipboard API.
+- Links: `/3d/?dev=NAME&port=PORT`, `/3d/?view=failure&dev=NAME`, `/3d/?view=flows&site=KEY`. Addresses of older versions still work.
+- New files: `web/net.js`, `web/pages.js`, `web/device-page.js`, `web/pages.css`, `web3d/assets/js/features/open.js`, `tests/test_pages_ui.py`, `tests/test_topology.py`. No change to the database.
+
 ## 4.5.3, 2026-12-27
 - A port that is not connected is not drawn, in any view of the network: no line of any kind goes to or from the 120 backup ports, and the Backup paths button is gone. The backup path of GOV through the Control Center is not connected either, so its line left the logical view.
 - The sheet of a device has a **Backup ports** list: each port, what it is configured for, its VLAN, and the port it is a backup of. Picking one opens its row and leaves the picture as it is.

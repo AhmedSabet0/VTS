@@ -191,13 +191,15 @@ def main(src, ipl_path, out_path):
         for p in d["ports"]:
             if p.get("st") != "Active" or p.get("dst") not in names or not p.get("dp"):
                 continue
-            k = tuple(sorted([(d["name"], p["p"]), (p["dst"], p["dp"])]))
+            # the far side of a fibre link is written "G1/1/1 (SFP)", the port itself "G1/1/1"
+            far = re.sub(r"\s*\(SFP\)$", "", str(p["dp"]))
+            k = tuple(sorted([(d["name"], p["p"]), (p["dst"], far)]))
             if k in seen:
                 continue
             seen.add(k)
             links.append(
                 {
-                    "a": d["name"], "ap": p["p"], "b": p["dst"], "bp": p["dp"],
+                    "a": d["name"], "ap": p["p"], "b": p["dst"], "bp": far,
                     "label": p.get("label"), "knc": p.get("knc"), "role": p.get("role"),
                 }
             )

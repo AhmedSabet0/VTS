@@ -44,7 +44,7 @@ function fmtDur(sec) {
 const since = (iso) => iso ? fmtDur((Date.now() - new Date(iso)) / 1000) : "";
 const fmtTime = (iso) => iso ? new Date(iso).toLocaleString() : "";
 const shortName = (n) => (n.match(/(U-SW\d+|A-SW\d+|SW\d+|CE\d+|FW\d+)$/) || [n])[0];
-const stLabel = { up: "Up", down: "Down", unreachable: "Unreachable", unknown: "Unknown", unmonitored: "Not monitored" };
+const stLabel = NET.STATUS;
 const dot = (s) => `<span class="st"><i class="dot ${esc(s)}"></i>${esc(stLabel[s] || s || "")}</span>`;
 // the red sign beside a name Zabbix reports a risk on
 const riskMark = (key) => { const l = ZBX.level(key); return l ? `<span class="zx-mark${l < 3 ? " low" : ""}" title="${esc(ZBX.on(key).map((p) => p.name).join("\n"))}">${ZBX.SIGN}</span>` : ""; };
@@ -105,11 +105,12 @@ async function start() {
   }
   document.body.classList.remove("signed-out");
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  SHELL.user(ME);
+  SHELL.user(ME); NET.setAdmin(isAdmin());
   TOPO = await api("/api/topology");
   TOPO.devices.forEach((d) => (DEV[d.name] = d));
   TOPO.sites.forEach((s) => (SITE[s.key] = s));
   layoutMap();
+  await NET.load(TOPO).catch(() => toast("The IP list could not be loaded. Search and the lists may miss names.", 6000));
   await loadSim();
   await poll(true);
   startLive();
@@ -126,9 +127,10 @@ async function poll(force) {
 
 function applyState(s) {
   LIVE = s; VERSION = s.version;
-  renderSummary(); renderBanner(); renderSimBanner();
+  renderSummary(); renderBanner(); renderSimBanner(); subnav();
   if (ROUTE === "map") updateMap();
-  else if (["overview", "problems", "incident", "devices", "hosts"].includes(ROUTE) && !document.activeElement.closest("form, .modal")) route(true);
+  // not while something is typed, or while text is marked to be copied
+  else if ((["overview", "problems", "incident"].includes(ROUTE) || PAGES[ROUTE]) && !document.activeElement.closest("form, .modal") && !String(getSelection())) route(true);
   if (SELECTED && !$("#drawer").classList.contains("hidden")) openDevice(SELECTED, true);
 }
 
@@ -259,36 +261,7 @@ document.addEventListener("click", (ev) => {
 
 /* ---------------- top bar ---------------- */
 function renderSummary() { SHELL.state(LIVE); }
-/* search from any page: devices, hosts and sites by name or address */
-(function globalSearch() {
-  SHELL.slot().insertAdjacentHTML("beforeend", `<div class="tb-find" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="gq" type="search" autocomplete="off" spellcheck="false" placeholder="Device, host, site or IP" aria-label="Search the network"><div id="gHits" class="tb-hits hidden"></div></div>`);
-  const q = $("#gq"), box = $("#gHits");
-  const find = () => {
-    const t = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!t.length || !TOPO) { box.classList.add("hidden"); return; }
-    const hit = (s) => t.every((w) => s.toLowerCase().includes(w));
-    const rows = TOPO.sites.filter((s) => hit(s.name + " " + s.key)).map((s) => [`/3d/?site=${encodeURIComponent(s.key)}`, s.name, "Site", ""])
-      .concat(TOPO.devices.filter((d) => hit(d.name + " " + (d.ip || ""))).map((d) => [`#/device/${encodeURIComponent(d.name)}`, d.name, siteName(d.site), d.ip || ""]))
-      .concat(TOPO.hosts.filter((h) => hit(h.name + " " + (h.ip || ""))).map((h) => [`#/hosts/${encodeURIComponent(h.name)}`, h.name, siteName(h.site), h.ip || ""])).slice(0, 14);
-    box.innerHTML = rows.map(([href, n, sub, ip], i) => `<a href="${href}" class="${i ? "" : "on"}"><b>${esc(n)}</b><span>${esc(sub)}</span><code>${esc(ip)}</code></a>`).join("")
-      || `<p>Nothing matches. Try part of a name or an IP.</p>`;
-    box.classList.remove("hidden");
-  };
-  q.addEventListener("input", find); q.addEventListener("focus", find);
-  q.addEventListener("keydown", (e) => {
-    const as = $$("a", box), i = as.findIndex((a) => a.classList.contains("on"));
-    if (e.key === "Enter" && as[i]) { location.href = as[i].href; box.classList.add("hidden"); q.blur(); }
-    else if (e.key === "Escape") { box.classList.add("hidden"); q.blur(); }
-    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && as.length) {
-      e.preventDefault(); as[i].classList.remove("on");
-      const n = as[(i + (e.key === "ArrowDown" ? 1 : as.length - 1)) % as.length]; n.classList.add("on"); n.scrollIntoView({ block: "nearest" });
-    }
-  });
-  box.addEventListener("click", () => box.classList.add("hidden"));
-  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".tb-find")) box.classList.add("hidden"); });
-  document.addEventListener("keydown", (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
-})();
+FIND.mount(SHELL.slot()); // the search box, shared with the 3D page
 function renderBanner() {
   const b = $("#incBanner");
   if (!LIVE.incidents.length) { b.classList.add("hidden"); return; }
@@ -296,33 +269,37 @@ function renderBanner() {
   b.innerHTML = LIVE.incidents.map((i) => {
     const pct = i.steps_total ? Math.round(100 * i.steps_done / i.steps_total) : 100;
     const done = i.steps_total && i.steps_verified === i.steps_total;
-    return `<div class="row"><b>Incident</b> <span><b>${esc(i.device)}</b> is down at ${esc(siteName(i.site))}, ${esc(since(i.started))} ago.</span>
+    return `<div class="row"><b>Incident</b> <span><a href="#/device/${encodeURIComponent(i.device)}"><b>${esc(i.device)}</b></a> at ${esc(siteName(i.site))} went down ${esc(since(i.started))} ago.</span>
       <span>${i.steps_total ? `Cables moved ${i.steps_done}/${i.steps_total}, link up on ${i.steps_verified}` : "No cable to move"}</span>
       ${i.steps_total ? `<span class="progress"><i class="${done ? "done" : ""}" style="width:${pct}%"></i></span>` : ""}
       <a class="btn small" href="#/incident/${i.id}">Open cable plan</a></div>`;
   }).join("");
 }
 
-/* ---------------- router ---------------- */
+/* ---------------- router ----------------
+   #/device/NAME/ports, #/hosts?site=BR-KAP&status=down: the page, then what it shows, then its filters.
+   PAGES (pages.js, device-page.js) holds the pages of the inventory. */
+const PAGES = {};
+let ARGS = [], QUERY = new URLSearchParams();
+const PART_OF = { incident: "problems", incidents: "problems", analysis: "problems", zabbix: "problems", device: "devices", host: "hosts", site: "sites", vlan: "vlans", map: "topology", password: "overview" };
 window.addEventListener("hashchange", () => route());
 function route(soft) {
-  const h = location.hash.replace(/^#\/?/, "") || "map";
-  const [r, ...rest] = h.split("/");
-  const arg = decodeURIComponent(rest.join("/"));
-  const prevRoute = ROUTE;
-  ROUTE = r;
-  SHELL.active({ incident: "incidents", device: "devices", map: "topology", password: "overview" }[r] || r);
+  const [path, query] = (location.hash.replace(/^#\/?/, "") || "map").split("?");
+  const [r, ...args] = path.split("/").map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  const prevRoute = ROUTE, was = ARGS[0], moved = prevRoute !== r || ARGS.join("/") !== args.join("/");
+  ROUTE = r; ARGS = args; QUERY = new URLSearchParams(query || "");
+  SHELL.active(PART_OF[r] || r);
+  subnav();
   const v = $("#view");
   v.classList.toggle("full", r === "map");
   if (r !== "map") closeDrawer();
+  if (!soft && (prevRoute !== r || was !== args[0])) scrollTo(0, 0);
   if (r === "map") { if (prevRoute !== "map" || !$("#mapWrap")) renderMap(); else updateMap(); }
   else if (r === "problems") renderProblems(soft);
   else if (r === "incidents") renderIncidents();
-  else if (r === "incident") renderIncident(+arg, soft);
-  else if (r === "devices") renderDevices(soft);
-  else if (r === "device") renderDevice(arg, soft);
-  else if (r === "hosts") { if (arg && !soft) hostFilter.q = arg; renderHosts(soft); }
+  else if (r === "incident") renderIncident(+args[0], soft);
   else if (r === "settings") renderSettings();
+  else if (PAGES[r]) PAGES[r](args, soft, moved);
 }
 
 /* ---------------- map: layout ---------------- */
@@ -372,7 +349,7 @@ function renderMap() {
       <datalist id="devList">${TOPO.devices.map((d) => `<option value="${esc(d.name)}">`).join("")}${TOPO.sites.map((s) => `<option value="${esc(s.name)}">`).join("")}</datalist>
       <label class="st" style="color:var(--text)"><input type="checkbox" id="showWan" checked> WAN links</label>
       <button class="btn small" id="fitBtn">Fit</button>
-      ${DRILL ? `<button class="btn small danger" id="endDrill">End drill: ${esc(DRILL.device)}</button>` : ""}
+      ${DRILL ? `<button class="btn small danger" id="endDrill">End the failure test of ${esc(DRILL.device)}</button>` : ""}
     </div>
     <div class="legend">
       <div class="row"><svg><rect x="2" y="1" width="22" height="10" rx="2" fill="#fff" stroke="#17895a" stroke-width="2"/></svg> Up</div>
@@ -569,14 +546,14 @@ function openDevice(name, refresh) {
     const lp = (L.ports || {})[p.p];
     const os = lp ? lp.oper : "";
     const idle = p.st !== "Active" && os !== "up";
-    return `<tr><td class="mono">${esc(p.p)}</td><td>${esc(p.st || "")}</td><td>${esc(p.dst || p.role || "")}<div class="muted">${esc(p.dp || "")}${p.label ? " · " + esc(p.label) : ""}</div></td>
+    return `<tr><td>${portLink(name, p.p, true)}</td><td>${esc({ Active: "Connected", Spare: "Free" }[p.st] || p.st || "")}</td><td>${devLink(p.dst) || esc(p.role || "")}<div class="muted">${esc(p.dp || "")}${p.label ? " · " + esc(p.label) : ""}</div></td>
       <td>${!lp ? '<span class="muted">—</span>' : idle ? '<span class="muted">no link</span>' : p.st === "Backup" ? dot("moved").replace("moved<", "in use<") : dot(os === "up" ? "up" : "down")}${lp && lp.admin === "down" ? ' <span class="muted">shut</span>' : ""}</td>
       <td class="muted">${lp && lp.in_bps != null ? fmtBps(lp.in_bps) + " / " + fmtBps(lp.out_bps) : ""}</td></tr>`;
   }).join("");
   const dr = $("#drawer");
   dr.innerHTML = `<button class="btn small ghost close" id="drClose">Close</button>
     <h2>${esc(name)}</h2><div class="muted">${esc(siteName(d.site))} · ${esc(d.model || d.kind)}</div>
-    <p>${dot(st)} ${L.cause ? `<span class="muted">cut off by ${esc(L.cause)}</span>` : ""} ${L.maintenance ? '<span class="tag">maintenance</span>' : ""}</p>
+    <p>${dot(st)} ${L.cause ? `<span class="muted">behind ${devLink(L.cause)}</span>` : ""} ${L.maintenance ? '<span class="tag">Maintenance</span>' : ""}</p>
     <div class="kv">
       <div>IP</div><div class="mono">${esc(L.ip || "not set")}</div>
       <div>Latency / loss</div><div>${L.rtt != null ? L.rtt + " ms" : "—"} / ${L.loss != null ? L.loss + "%" : "—"}</div>
@@ -586,12 +563,12 @@ function openDevice(name, refresh) {
       ${d.stack ? `<div>Stack</div><div>${esc(d.stack)}</div>` : ""}${d.ha_peer ? `<div>HA peer</div><div>${esc(d.ha_peer)}${L.ha_sync === false ? ' <span class="err">out of sync</span>' : ""}</div>` : ""}
     </div>
     <div class="form-row" style="margin-top:12px">
-      <a class="btn small" href="#/device/${encodeURIComponent(name)}">Details & graphs</a>
-      <button class="btn small" id="drDrill">Failure drill</button>
+      <a class="btn small" href="#/device/${encodeURIComponent(name)}">Open its page</a>
+      <button class="btn small" id="drDrill">What if it fails?</button>
       ${ME.demo && isAdmin() ? (st === "down" ? `<button class="btn small ok" id="drRestore">Restore (demo)</button>` : `<button class="btn small danger" id="drFail">Simulate failure (demo)</button>`) : ""}
     </div>
     <h3 style="margin:14px 0 6px;font-size:14px">Ports</h3>
-    <table class="ports"><tr><th>Port</th><th>Map</th><th>Connects to</th><th>Link</th><th>In / Out</th></tr>${rows}</table>`;
+    <table class="ports"><tr><th>Port</th><th>Kind</th><th>Goes to</th><th>Link</th><th>In / Out</th></tr>${rows}</table>`;
   dr.classList.remove("hidden");
   $("#drClose").onclick = closeDrawer;
   $("#drDrill").onclick = () => drill(name);
@@ -603,10 +580,10 @@ function openSite(key) {
   const hs = TOPO.hosts.filter((h) => h.site === key);
   SELECTED = null;
   const dr = $("#drawer");
-  dr.innerHTML = `<button class="btn small ghost close" id="drClose">Close</button><h2>${esc(siteName(key))}</h2>
+  dr.innerHTML = `<button class="btn small ghost close" id="drClose">Close</button><h2>${esc(siteName(key))}</h2><p><a class="btn small" href="${NET.url.site(key).slice(1)}">Open its page</a></p>
     <table class="ports"><tr><th>Host</th><th>IP</th><th>Status</th><th>On</th></tr>${hs.map((h) => {
       const s = LIVE.hosts[h.key] || {};
-      return `<tr><td>${riskMark(h.key)}${esc(h.name)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${dot(s.status)}</td><td class="muted">${h.conns.map((c) => esc(shortName(c.dev) + " " + c.port)).join("<br>")}</td></tr>`;
+      return `<tr><td>${riskMark(h.key)}${hostLink(h)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${dot(s.status)}</td><td class="muted">${h.conns.map((c) => esc(shortName(c.dev) + " " + c.port)).join("<br>")}</td></tr>`;
     }).join("")}</table>`;
   dr.classList.remove("hidden");
   $("#drClose").onclick = closeDrawer;
@@ -641,7 +618,7 @@ function noSpareHtml(plan) {
 }
 async function drill(name) {
   const plan = await api(`/api/plan/${encodeURIComponent(name)}`);
-  modal(`<h2>Failure drill: ${esc(name)}</h2><p class="muted">What happens if this device fails, and the cables that bring the rest back. Nothing is changed on the network.</p>
+  modal(`<h2>If ${esc(name)} fails</h2><p class="muted">What goes down, and the cables to move that bring the rest back. This is a test on paper: nothing is changed on the network.</p>
     ${impactHtml(plan)}<h3 style="font-size:14px">Cables to move (${plan.steps.length})</h3>${planTable(plan, null, null)}${noSpareHtml(plan)}
     <div class="form-row" style="margin-top:12px"><button class="btn primary" id="drillMap">Show on map</button>
     <a class="btn" href="/api/plan/${encodeURIComponent(name)}/text" target="_blank">Text version</a><button class="btn" id="mClose">Close</button></div>`, true);
@@ -657,43 +634,44 @@ $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") clos
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); if (ROUTE === "map") closeDrawer(); } });
 
 /* ---------------- problems ---------------- */
-let probHistory = false;
+let showSup = false;
 async function renderProblems(soft) {
-  const list = probHistory ? await api("/api/problems?active=0&limit=500") : LIVE.problems;
-  const showSup = $("#showSup") ? $("#showSup").checked : false;
-  const rows = list.filter((p) => showSup || !p.suppressed_by);
-  const html = `<div class="page-h"><h2>${probHistory ? "Problem history" : "Active problems"}</h2>
-    <label class="st"><input type="checkbox" id="showSup" ${showSup ? "checked" : ""}> Show suppressed (caused by another failure)</label><span class="grow"></span>
-    <button class="btn small" id="histBtn">${probHistory ? "Active only" : "History"}</button></div>
-    <table><tr><th>Severity</th><th>Problem</th><th>Site</th><th>Started</th><th>Duration</th><th>Ack</th></tr>
+  const old = ARGS[0] === "history";
+  if (old && soft) return; // the past does not change under the reader
+  const list = old ? (await api("/api/problems?active=0&limit=500")).filter((p) => p.ended) : LIVE.problems;
+  const rows = list.filter((p) => showSup || !p.suppressed_by), hidden = list.filter((p) => p.suppressed_by).length;
+  const html = `<div class="page-h"><h2>${old ? "Problem history" : rows.length ? `${rows.length} open problem${rows.length === 1 ? "" : "s"}` : "No open problems"}</h2><span class="grow"></span>
+    ${hidden ? `<label class="st"><input type="checkbox" id="showSup" ${showSup ? "checked" : ""}> Also show the ${hidden} that follow from another failure</label>` : ""}</div>
+    ${rows.length ? `<table><tr><th>Severity</th><th>Problem</th><th>Where</th><th>Site</th><th>Started</th><th>${old ? "Lasted" : "For"}</th><th>${old ? "Seen by" : "Acknowledged"}</th></tr>
     ${rows.map((p) => `<tr class="${p.suppressed_by ? "supp" : ""}"><td><span class="sev ${esc(p.severity)}">${esc(p.severity)}</span></td>
-      <td>${esc(p.title)}${p.suppressed_by ? `<div class="muted">Caused by ${esc(p.suppressed_by)}</div>` : ""}</td><td>${esc(siteName(p.site))}</td>
+      <td>${esc(p.title)}${p.suppressed_by ? `<div class="muted">Follows from ${devLink(p.suppressed_by)}</div>` : ""}</td><td>${problemLink(p)}</td><td>${siteLink(p.site)}</td>
       <td>${esc(fmtTime(p.started))}</td><td>${p.ended ? fmtDur((new Date(p.ended) - new Date(p.started)) / 1000) : since(p.started)}</td>
-      <td>${p.acked_by ? esc(p.acked_by) : p.ended ? "" : `<button class="btn small" data-ack="${p.id}">Ack</button>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No problems.</td></tr>`}</table>`;
-  $("#view").innerHTML = html;
-  $("#showSup").onchange = () => renderProblems();
-  $("#histBtn").onclick = () => { probHistory = !probHistory; renderProblems(); };
+      <td>${p.acked_by ? esc(p.acked_by) : p.ended ? "" : `<button class="btn small" data-ack="${p.id}" title="Tells the others that you are on it">Acknowledge</button>`}</td></tr>`).join("")}</table>`
+      : old ? '<p class="nomatch">No problem has ended yet.</p>' : `<p class="ov-none">NetTwin's own checks find nothing wrong.${ZBX.now.on && ZBX.now.problems.length ? ` <a href="#/zabbix">Zabbix reports ${ZBX.now.problems.length}</a>.` : ""} Earlier ones are under <a href="#/problems/history">History</a>.</p>`}`;
+  if (ROUTE !== "problems") return;
+  if (!setHtml($("#view"), html) && soft) return;
+  if ($("#showSup")) $("#showSup").onchange = (e) => { showSup = e.target.checked; renderProblems(); };
   $$("[data-ack]").forEach((b) => (b.onclick = async () => { await api(`/api/problems/${b.dataset.ack}/ack`, { method: "POST" }); poll(true); }));
 }
 
 /* ---------------- incidents ---------------- */
 async function renderIncidents() {
   const list = await api("/api/incidents");
-  $("#view").innerHTML = `<div class="page-h"><h2>Incidents</h2><span class="muted">Opened when a switch, router or firewall goes down. Each has its cable plan.</span></div>
+  $("#view").innerHTML = `<div class="page-h"><h2>Incidents</h2></div>
     <table><tr><th>#</th><th>Device</th><th>Site</th><th>Status</th><th>Started</th><th>Ended</th><th>Cables</th></tr>
-    ${list.map((i) => `<tr><td><a href="#/incident/${i.id}">${i.id}</a></td><td><a href="#/incident/${i.id}">${esc(i.device)}</a></td><td>${esc(siteName(i.site))}</td>
+    ${list.map((i) => `<tr><td><a href="#/incident/${i.id}">${i.id}</a></td><td><a href="#/incident/${i.id}">${esc(i.device)}</a></td><td>${siteLink(i.site)}</td>
       <td>${i.status === "open" ? '<span class="sev Disaster">open</span>' : esc(i.status)}</td><td>${esc(fmtTime(i.started))}</td><td>${esc(fmtTime(i.ended))}</td>
-      <td>${i.steps_done}/${i.steps_total} moved, ${i.steps_verified} link up</td></tr>`).join("") || `<tr><td colspan="7" class="muted">No incidents yet.</td></tr>`}</table>`;
+      <td>${i.steps_done}/${i.steps_total} moved, ${i.steps_verified} link up</td></tr>`).join("") || `<tr><td colspan="7" class="nomatch">No device has gone down since NetTwin started keeping watch. When one does, its cable plan opens here.</td></tr>`}</table>`;
 }
 async function renderIncident(id, soft) {
   const i = await api(`/api/incidents/${id}`);
   if (soft && document.activeElement && document.activeElement.id === "noteText") return;
   const v = $("#view");
-  v.innerHTML = `<div class="page-h"><a href="#/incidents" class="no-print">← Incidents</a><h2>Incident ${i.id}: ${esc(i.device)} down</h2>
+  v.innerHTML = `<div class="page-h"><h2>Incident ${i.id}: ${esc(i.device)} is down</h2>
       ${i.status === "open" ? '<span class="sev Disaster">open</span>' : `<span class="badge verified">${esc(i.status)}</span>`}<span class="grow"></span>
       <button class="btn small no-print" onclick="window.print()">Print / PDF</button>
       ${isAdmin() && i.status !== "closed" ? '<button class="btn small no-print" id="closeInc">Close incident</button>' : ""}</div>
-    <div class="card"><div class="kv"><div>Site</div><div>${esc(siteName(i.site))}</div><div>Started</div><div>${esc(fmtTime(i.started))} (${esc(since(i.started))} ago)</div>
+    <div class="card"><div class="kv"><div>Device</div><div>${devLink(i.device)}</div><div>Site</div><div>${siteLink(i.site)}</div><div>Started</div><div>${esc(fmtTime(i.started))} (${esc(since(i.started))} ago)</div>
       ${i.ended ? `<div>Device back</div><div>${esc(fmtTime(i.ended))}</div>` : ""}</div></div>
     <div class="card"><h3>Cables to move (${i.plan.steps.length})</h3>
       <p class="muted no-print">Move each cable, then press Mark moved. The step turns green by itself when the switch reports link up on the new port.</p>
@@ -709,219 +687,40 @@ async function renderIncident(id, soft) {
   if ($("#closeInc")) $("#closeInc").onclick = async () => { await api(`/api/incidents/${i.id}/close`, { method: "POST" }); poll(true); renderIncident(id); };
 }
 
-/* ---------------- devices ---------------- */
-const devFilter = { q: "", site: "", kind: "", status: "" };
-async function renderDevices(soft) {
-  if (soft && $("#devTable")) { fillDevTable(); return; }
-  const list = await api("/api/devices");
-  renderDevices.list = list;
-  $("#view").innerHTML = `<div class="page-h"><h2>Devices</h2>
-    <input id="fq" placeholder="Search" value="${esc(devFilter.q)}">
-    <select id="fsite"><option value="">All sites</option>${TOPO.sites.map((s) => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join("")}</select>
-    <select id="fkind"><option value="">All types</option><option value="router">Routers</option><option value="switch">Switches</option><option value="fw">Firewalls</option></select>
-    <select id="fstatus"><option value="">Any status</option><option>up</option><option>down</option><option>unreachable</option><option>unknown</option><option>unmonitored</option></select>
-    <span class="grow"></span>${isAdmin() ? '<button class="btn" id="bulkBtn">SNMP settings for selected…</button>' : ""}</div>
-    <table id="devTable"></table>`;
-  $("#fsite").value = devFilter.site; $("#fkind").value = devFilter.kind; $("#fstatus").value = devFilter.status;
-  ["fq", "fsite", "fkind", "fstatus"].forEach((id) => ($("#" + id).oninput = () => {
-    devFilter.q = $("#fq").value; devFilter.site = $("#fsite").value; devFilter.kind = $("#fkind").value; devFilter.status = $("#fstatus").value; fillDevTable();
-  }));
-  if ($("#bulkBtn")) $("#bulkBtn").onclick = bulkSnmp;
-  fillDevTable();
+/* ---------------- settings ----------------
+   One part at a time: every card names its tab, and the row of tabs above picks it. */
+function settingsTab() {
+  const t = ARGS[0] || "monitoring";
+  $$("#view .card[data-tab]").forEach((c) => c.classList.toggle("hidden", c.dataset.tab !== t));
 }
-function fillDevTable() {
-  const t = $("#devTable"); if (!t) return;
-  const checked = new Set($$("[data-sel]:checked").map((c) => c.dataset.sel));
-  const rows = (renderDevices.list || []).filter((d) => {
-    const L = LIVE.devices[d.name] || {};
-    return (!devFilter.q || d.name.toLowerCase().includes(devFilter.q.toLowerCase()) || (L.ip || "").includes(devFilter.q))
-      && (!devFilter.site || d.site === devFilter.site) && (!devFilter.kind || d.kind === devFilter.kind) && (!devFilter.status || L.status === devFilter.status);
-  });
-  t.innerHTML = `<tr><th><input type="checkbox" id="selAll" aria-label="Select all"></th><th>Device</th><th>Site</th><th>Type</th><th>IP</th><th>Status</th><th>Latency</th><th>CPU</th><th>Mem</th><th>Uptime</th><th>SNMP</th></tr>` +
-    rows.map((d) => {
-      const L = LIVE.devices[d.name] || {};
-      return `<tr><td><input type="checkbox" data-sel="${esc(d.name)}" ${checked.has(d.name) ? "checked" : ""}></td><td>${riskMark(d.name)}<a href="#/device/${encodeURIComponent(d.name)}">${esc(d.name)}</a>${L.maintenance ? ' <span class="tag">maint</span>' : ""}</td>
-        <td>${esc(d.site_name)}</td><td>${esc(d.kind)}</td><td class="mono">${esc(L.ip || "")}</td><td>${dot(L.status)}</td>
-        <td>${L.rtt != null ? L.rtt + " ms" : ""}</td><td>${L.cpu != null ? Math.round(L.cpu) + "%" : ""}</td><td>${L.mem != null ? Math.round(L.mem) + "%" : ""}</td>
-        <td>${L.uptime != null ? fmtDur(L.uptime) : ""}</td><td>${L.snmp ? (L.snmp_ok ? "v" + esc(L.snmp) + " ✓" : `<span class="err">v${esc(L.snmp)} ✗</span>`) : '<span class="muted">—</span>'}</td></tr>`;
-    }).join("");
-  $("#selAll").onchange = (e) => $$("[data-sel]").forEach((c) => (c.checked = e.target.checked));
-}
-function snmpFields(c = {}) {
-  return `<div class="form-row"><label>SNMP version<select name="snmp_version"><option value="">Off (ping only)</option><option value="2c">v2c</option><option value="3">v3</option></select></label>
-    <label>Community (v2c)<input name="community" type="password" placeholder="${c.has_community ? "saved, leave empty to keep" : ""}" autocomplete="off"></label></div>
-    <div class="form-row"><label>v3 user<input name="v3_user" value="${esc(c.v3_user || "")}"></label>
-    <label>Level<select name="v3_level"><option>authPriv</option><option>authNoPriv</option><option>noAuthNoPriv</option></select></label></div>
-    <div class="form-row"><label>Auth<select name="v3_auth_proto"><option>SHA</option><option>SHA256</option><option>MD5</option></select></label>
-    <label>Auth key<input name="v3_auth_key" type="password" placeholder="${c.has_auth_key ? "saved, leave empty to keep" : ""}" autocomplete="off"></label></div>
-    <div class="form-row"><label>Privacy<select name="v3_priv_proto"><option>AES</option><option>AES256</option><option>DES</option></select></label>
-    <label>Privacy key<input name="v3_priv_key" type="password" placeholder="${c.has_priv_key ? "saved, leave empty to keep" : ""}" autocomplete="off"></label></div>`;
-}
-function setSnmpForm(form, c) {
-  if (!c) return;
-  for (const k of ["snmp_version", "v3_level", "v3_auth_proto", "v3_priv_proto"]) if (form.elements[k]) form.elements[k].value = c[k] || form.elements[k].value;
-}
-function bulkSnmp() {
-  const names = $$("[data-sel]:checked").map((c) => c.dataset.sel);
-  if (!names.length) return toast("Select devices first (use the filters, then the top checkbox).");
-  modal(`<h2>SNMP for ${names.length} devices</h2><p class="muted">IP addresses are not changed here.</p><form id="bulkForm">${snmpFields()}
-    <div class="form-row"><button class="btn primary">Save</button><button type="button" class="btn" id="mClose">Cancel</button></div></form>`);
-  $("#bulkForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target)); body.names = names;
-    await api("/api/devices/bulk-snmp", { method: "POST", body }); closeModal(); toast("Saved. Data comes in with the next SNMP poll."); renderDevices();
-  };
-}
-
-async function renderDevice(name, soft) {
-  if (soft && $("#devPage")) { const L = LIVE.devices[name] || {}; const s = $("#devLive"); if (s) s.innerHTML = devLiveHtml(name, L); return; }
-  const list = await api("/api/devices");
-  const d = list.find((x) => x.name === name);
-  if (!d) { $("#view").innerHTML = "<p>Unknown device.</p>"; return; }
-  const c = d.cfg || {};
-  const T = DEV[name];
-  $("#view").innerHTML = `<div id="devPage"><div class="page-h"><a href="#/devices">← Devices</a><h2>${esc(name)}</h2><span class="muted">${esc(d.site_name)} · ${esc(d.model || d.kind)}</span><span class="grow"></span>
-      <button class="btn small" id="dDrill">Failure drill</button><a class="btn small" href="#/map" id="dMap">Show on map</a></div>
-    <div class="grid2"><div class="card"><h3>Now</h3><div id="devLive">${devLiveHtml(name, d.live)}</div></div>
-    <div class="card"><h3>Settings</h3>${isAdmin() ? `<form id="devForm">
-      <div class="form-row"><label>Management IP<input name="ip" value="${esc(c.ip || "")}" class="mono"></label>
-      <label class="st"><input type="checkbox" name="enabled" ${c.enabled ? "checked" : ""}> Monitor</label>
-      <label class="st"><input type="checkbox" name="maintenance" ${c.maintenance ? "checked" : ""}> Maintenance (no alerts)</label></div>
-      ${snmpFields(c)}<div class="form-row"><button class="btn primary">Save</button><button type="button" class="btn" id="testSnmp">Test SNMP</button></div>
-      <div id="testOut"></div></form>` : `<div class="kv"><div>IP</div><div>${esc(c.ip || "")}</div><div>SNMP</div><div>${esc(c.snmp_version || "off")}</div></div>`}</div></div>
-    <div class="grid2"><div class="card"><h3>Latency (ms), 24 h</h3><svg class="chart" id="chRtt"></svg></div>
-      <div class="card"><h3>CPU and memory (%), 24 h</h3><svg class="chart" id="chCpu"></svg></div></div>
-    <div class="card"><h3>Ports</h3><p class="muted">If a port is not matched, type the interface name the device reports (ifName) in Override.</p>
-      <table class="ports" id="portTable"></table><div id="portChart"></div></div></div>`;
-  if (isAdmin()) {
-    const f = $("#devForm"); setSnmpForm(f, c);
-    f.onsubmit = async (e) => {
-      e.preventDefault();
-      const body = Object.fromEntries(new FormData(f));
-      body.enabled = f.elements.enabled.checked; body.maintenance = f.elements.maintenance.checked;
-      body.port_overrides = Object.fromEntries($$("[data-ovr]").map((i) => [i.dataset.ovr, i.value.trim()]));
-      await api(`/api/devices/${encodeURIComponent(name)}`, { method: "PUT", body }); toast("Saved");
-    };
-    $("#testSnmp").onclick = async () => {
-      $("#testOut").innerHTML = '<p class="muted">Testing…</p>';
-      try {
-        const r = await api(`/api/devices/${encodeURIComponent(name)}/test-snmp`, { method: "POST" });
-        $("#testOut").innerHTML = r.ok ? `<p>✓ ${esc(r.sysName || "")} <span class="muted">${esc((r.sysDescr || "").slice(0, 90))}</span><br>${r.interfaces} interfaces, ${r.matched} ports matched.${r.unmatched.length ? ` Not matched: ${esc(r.unmatched.join(", "))}` : ""}</p>`
-          : `<p class="err">${esc(r.error)}</p>`;
-        renderDevice.ifNames = r.if_names || []; fillPorts(name, c);
-      } catch (err) { $("#testOut").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
-    };
-  }
-  $("#dDrill").onclick = () => drill(name);
-  $("#dMap").onclick = () => setTimeout(() => { const s = $("#mapSearch"); if (s) { s.value = name; s.dispatchEvent(new Event("change")); } }, 50);
-  fillPorts(name, c);
-  chart($("#chRtt"), [`${name}`], ["rtt"]);
-  chart($("#chCpu"), [name, name], ["cpu", "mem"]);
-}
-function devLiveHtml(name, L) {
-  L = L || {};
-  return `<div class="kv"><div>Status</div><div>${dot(L.status)} ${L.cause ? `<span class="muted">cut off by ${esc(L.cause)}</span>` : ""}</div>
-    <div>Latency / loss</div><div>${L.rtt != null ? L.rtt + " ms" : "—"} / ${L.loss != null ? L.loss + "%" : "—"}</div>
-    <div>CPU / memory</div><div>${L.cpu != null ? Math.round(L.cpu) + "%" : "—"} / ${L.mem != null ? Math.round(L.mem) + "%" : "—"}</div>
-    <div>Uptime</div><div>${L.uptime != null ? fmtDur(L.uptime) : "—"}</div><div>sysName</div><div>${esc(L.sysname || "—")}</div>
-    <div>Last seen</div><div>${esc(fmtTime(L.last_seen))}</div><div>SNMP</div><div>${ME.demo ? "demo data" : L.snmp ? (L.snmp_ok ? "OK" : `<span class="err">${esc(L.snmp_error || "no data")}</span>`) : "off"}</div></div>`;
-}
-function fillPorts(name, c) {
-  const T = DEV[name], L = LIVE.devices[name] || {};
-  const dl = (renderDevice.ifNames || []).map((n) => `<option value="${esc(n)}">`).join("");
-  $("#portTable").innerHTML = `<tr><th>Port</th><th>Map status</th><th>Connects to</th><th>Cable</th><th>Interface</th><th>Link</th><th>In / Out</th><th>Util</th>${isAdmin() ? "<th>Override</th>" : ""}</tr>` +
-    T.ports.map((p) => {
-      const lp = (L.ports || {})[p.p];
-      return `<tr><td class="mono"><a href="#" data-pchart="${esc(p.p)}">${esc(p.p)}</a></td><td>${esc(p.st || "")}</td><td>${esc(p.dst || p.role || "")} <span class="mono muted">${esc(p.dp || "")}</span></td>
-        <td>${esc(p.label || "")}${p.knc ? `<div class="muted">KNC ${esc(p.knc)}</div>` : ""}</td><td class="mono muted">${esc(lp ? lp.ifName : "not matched")}</td>
-        <td>${!lp ? "" : p.st !== "Active" && lp.oper !== "up" ? '<span class="muted">no link</span>' : dot(lp.oper === "up" ? "up" : "down") + (lp.admin === "down" ? " shut" : "")}</td>
-        <td>${lp && lp.in_bps != null ? fmtBps(lp.in_bps) + " / " + fmtBps(lp.out_bps) : ""}</td><td>${lp && lp.util != null ? lp.util + "%" : ""}</td>
-        ${isAdmin() ? `<td><input class="mono" style="width:150px" list="ifl" data-ovr="${esc(p.p)}" value="${esc((c.port_overrides || {})[p.p] || "")}"></td>` : ""}</tr>`;
-    }).join("") + `<datalist id="ifl">${dl}</datalist>`;
-  $$("[data-pchart]").forEach((a) => (a.onclick = (e) => {
-    e.preventDefault();
-    $("#portChart").innerHTML = `<h3 style="font-size:14px;margin-top:12px">${esc(a.dataset.pchart)} traffic, 24 h (blue in, orange out)</h3><svg class="chart" id="chPort"></svg>`;
-    const o = `${name}|${a.dataset.pchart}`; chart($("#chPort"), [o, o], ["in_bps", "out_bps"], fmtBps);
-  }));
-}
-async function chart(svg, objs, metrics, fmt = (v) => (Math.round(v * 10) / 10).toString()) {
-  const series = await Promise.all(objs.map((o, i) => api(`/api/history?obj=${encodeURIComponent(o)}&metric=${metrics[i]}&hours=24`)));
-  const W = svg.clientWidth || 500, H = 150, L = 46, B = 18;
-  const pts = series.map((s) => s.points.map((p) => [new Date(p[0]).getTime(), p[1]]));
-  const all = pts.flat();
-  if (!all.length) { svg.innerHTML = `<text x="12" y="24">No data yet</text>`; return; }
-  const t0 = Math.min(...all.map((p) => p[0])), t1 = Math.max(...all.map((p) => p[0])) || t0 + 1;
-  const vmax = Math.max(1, ...all.map((p) => p[1])) * 1.1;
-  const x = (t) => L + (W - L - 8) * (t - t0) / Math.max(1, t1 - t0), y = (v) => H - B - (H - B - 8) * v / vmax;
-  let h = `<line x1="${L}" y1="${H - B}" x2="${W - 8}" y2="${H - B}"/><text x="4" y="14">${esc(fmt(vmax))}</text><text x="4" y="${H - B}">0</text>
-    <text x="${L}" y="${H - 4}">${new Date(t0).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</text><text x="${W - 50}" y="${H - 4}">${new Date(t1).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</text>`;
-  pts.forEach((p, i) => { if (p.length) h += `<path class="${i ? "l2" : "l"}" d="M ${p.map((q) => `${x(q[0]).toFixed(1)} ${y(q[1]).toFixed(1)}`).join(" L ")}"/>`; });
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = h;
-}
-
-/* ---------------- hosts ---------------- */
-const hostFilter = { q: "", site: "", status: "" };
-async function renderHosts(soft) {
-  if (!renderHosts.list || !soft) renderHosts.list = await api("/api/hosts");
-  if (soft && $("#hostTable")) { fillHosts(); return; }
-  $("#view").innerHTML = `<div class="page-h"><h2>Hosts</h2><span class="muted">Servers, workstations and other devices from the IP list, checked with ping.</span>
-    <input id="hq" placeholder="Search" value="${esc(hostFilter.q)}"><select id="hsite"><option value="">All sites</option>${TOPO.sites.map((s) => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join("")}</select>
-    <select id="hst"><option value="">Any status</option><option>up</option><option>down</option><option>unmonitored</option></select><span class="grow"></span>
-    ${isAdmin() ? '<button class="btn small" id="pingOn">Ping on for site</button><button class="btn small" id="pingOff">Ping off for site</button>' : ""}</div><table id="hostTable"></table>`;
-  $("#hsite").value = hostFilter.site; $("#hst").value = hostFilter.status;
-  ["hq", "hsite", "hst"].forEach((id) => ($("#" + id).oninput = () => { hostFilter.q = $("#hq").value; hostFilter.site = $("#hsite").value; hostFilter.status = $("#hst").value; fillHosts(); }));
-  const sitePing = async (on) => {
-    if (!hostFilter.site) return toast("Pick a site first");
-    await api("/api/hosts/ping", { method: "POST", body: { site: hostFilter.site, ping: on } }); renderHosts();
-  };
-  if ($("#pingOn")) { $("#pingOn").onclick = () => sitePing(true); $("#pingOff").onclick = () => sitePing(false); }
-  fillHosts();
-}
-function fillHosts() {
-  const rows = renderHosts.list.filter((h) => {
-    const s = (LIVE.hosts[h.key] || {}).status;
-    return (!hostFilter.q || (h.name + " " + (h.ip || "") + " " + (h.role || "")).toLowerCase().includes(hostFilter.q.toLowerCase()))
-      && (!hostFilter.site || h.site === hostFilter.site) && (!hostFilter.status || s === hostFilter.status);
-  });
-  $("#hostTable").innerHTML = `<tr><th>Host</th><th>IP</th><th>Site</th><th>VLAN</th><th>Connected to</th><th>Status</th><th>Latency</th>${isAdmin() ? "<th>Ping</th>" : ""}</tr>` +
-    rows.map((h) => {
-      const s = LIVE.hosts[h.key] || {};
-      return `<tr><td>${riskMark(h.key)}${esc(h.name)}<div class="muted">${esc(h.role || "")}</div></td><td class="mono">${esc(h.ip || "")}</td><td>${esc(h.site_name)}</td><td>${esc(h.vlan || "")}</td>
-        <td class="muted">${h.conns.map((c) => esc(c.dev + " " + c.port)).join("<br>")}</td><td>${dot(s.status)}</td><td>${s.rtt != null ? Math.round(s.rtt * 10) / 10 + " ms" : ""}</td>
-        ${isAdmin() ? `<td><input type="checkbox" data-hping="${esc(h.key)}" ${h.ping ? "checked" : ""} ${h.ip ? "" : "disabled"}></td>` : ""}</tr>`;
-    }).join("");
-  $$("[data-hping]").forEach((c) => (c.onchange = async () => { await api("/api/hosts/ping", { method: "POST", body: { keys: [c.dataset.hping], ping: c.checked } }); renderHosts.list.find((h) => h.key === c.dataset.hping).ping = c.checked; }));
-}
-
-/* ---------------- settings ---------------- */
 async function renderSettings() {
-  if (!isAdmin()) { $("#view").innerHTML = "<p>Admins only.</p>"; return; }
+  if (!isAdmin()) { $("#view").innerHTML = "<p>Only an administrator can open Settings.</p>"; return; }
   const [s, users, auditRows] = await Promise.all([api("/api/settings"), api("/api/users"), api("/api/audit")]);
   const t = s.thresholds, a = s.alerts, k = s.keep;
   const num = (name, label, val, unit) => `<label>${label}<input name="${name}" type="number" step="any" value="${esc(val)}"> <span class="muted">${unit || ""}</span></label>`;
   $("#view").innerHTML = `<div class="page-h"><h2>Settings</h2></div>
   <div class="grid2">
-  <div class="card"><h3>Triggers</h3><form id="thForm"><div class="form-row">
+  <div class="card" data-tab="monitoring"><h3>When to raise a problem</h3><form id="thForm"><div class="form-row">
     ${num("ping_fails", "Missed pings before down", t.ping_fails)}${num("host_ping_fails", "Missed host pings", t.host_ping_fails)}${num("latency_ms", "Latency", t.latency_ms, "ms")}</div><div class="form-row">
     ${num("loss_pct", "Packet loss", t.loss_pct, "%")}${num("cpu_pct", "CPU", t.cpu_pct, "%")}${num("mem_pct", "Memory", t.mem_pct, "%")}</div><div class="form-row">
     ${num("util_pct", "Port use", t.util_pct, "%")}${num("err_per_min", "Port errors", t.err_per_min, "/min")}</div>
-    <button class="btn primary">Save triggers</button></form></div>
-  <div class="card"><h3>Keep data</h3><form id="keepForm"><div class="form-row">${num("history_days", "Raw samples", k.history_days, "days")}${num("trend_days", "Hourly trends", k.trend_days, "days")}</div>
+    <button class="btn primary">Save</button></form></div>
+  <div class="card" data-tab="monitoring"><h3>How long to keep readings</h3><form id="keepForm"><div class="form-row">${num("history_days", "Raw samples", k.history_days, "days")}${num("trend_days", "Hourly trends", k.trend_days, "days")}</div>
     <button class="btn primary">Save</button></form>
     <h3 style="margin-top:18px">Topology</h3><p class="muted">After the port mapping changes, rebuild <span class="mono">topology/topology.json</span> with <span class="mono">tools/build_topology.py</span>, then reload it here. IPs and SNMP settings you entered are kept.</p>
     <button class="btn" id="resyncBtn">Reload topology</button> <span id="resyncOut" class="muted"></span></div>
-  <div class="card"><h3>Alerts</h3><form id="alForm">
+  <div class="card" data-tab="alerts"><h3>Where to send alerts</h3><form id="alForm">
     <div class="form-row"><label>Send from severity<select name="min_severity"><option>Info</option><option>Warning</option><option>Average</option><option>High</option><option>Disaster</option></select></label></div>
-    <h3 style="font-size:13px">E-mail (SMTP)</h3><div class="form-row"><label class="st"><input type="checkbox" name="email.enabled" ${a.email.enabled ? "checked" : ""}> On</label>
+    <h4 class="sw"><label class="st"><input type="checkbox" name="email.enabled" ${a.email.enabled ? "checked" : ""}> E-mail (SMTP)</label></h4><div class="form-row">
       <label>Server<input name="email.host" value="${esc(a.email.host)}"></label><label>Port<input name="email.port" type="number" value="${esc(a.email.port)}" style="width:80px"></label>
       <label class="st"><input type="checkbox" name="email.starttls" ${a.email.starttls ? "checked" : ""}> STARTTLS</label></div>
     <div class="form-row"><label>User<input name="email.user" value="${esc(a.email.user)}"></label><label>Password<input name="email.password" type="password" value="${esc(a.email.password)}"></label></div>
     <div class="form-row"><label>From<input name="email.sender" value="${esc(a.email.sender)}"></label><label>To (comma separated)<input name="email.to" value="${esc(a.email.to)}" style="width:260px"></label></div>
-    <h3 style="font-size:13px">Microsoft Teams</h3><div class="form-row"><label class="st"><input type="checkbox" name="teams.enabled" ${a.teams.enabled ? "checked" : ""}> On</label><label>Webhook URL<input name="teams.url" value="${esc(a.teams.url)}" style="width:340px"></label></div>
-    <h3 style="font-size:13px">Telegram</h3><div class="form-row"><label class="st"><input type="checkbox" name="telegram.enabled" ${a.telegram.enabled ? "checked" : ""}> On</label><label>Bot token<input name="telegram.token" type="password" value="${esc(a.telegram.token)}"></label><label>Chat ID<input name="telegram.chat_id" value="${esc(a.telegram.chat_id)}"></label></div>
-    <h3 style="font-size:13px">Webhook (JSON)</h3><div class="form-row"><label class="st"><input type="checkbox" name="webhook.enabled" ${a.webhook.enabled ? "checked" : ""}> On</label><label>URL<input name="webhook.url" value="${esc(a.webhook.url)}" style="width:340px"></label></div>
+    <h4 class="sw"><label class="st"><input type="checkbox" name="teams.enabled" ${a.teams.enabled ? "checked" : ""}> Microsoft Teams</label></h4><div class="form-row"><label>Webhook URL<input name="teams.url" value="${esc(a.teams.url)}" style="width:340px"></label></div>
+    <h4 class="sw"><label class="st"><input type="checkbox" name="telegram.enabled" ${a.telegram.enabled ? "checked" : ""}> Telegram</label></h4><div class="form-row"><label>Bot token<input name="telegram.token" type="password" value="${esc(a.telegram.token)}"></label><label>Chat ID<input name="telegram.chat_id" value="${esc(a.telegram.chat_id)}"></label></div>
+    <h4 class="sw"><label class="st"><input type="checkbox" name="webhook.enabled" ${a.webhook.enabled ? "checked" : ""}> Webhook (JSON)</label></h4><div class="form-row"><label>URL<input name="webhook.url" value="${esc(a.webhook.url)}" style="width:340px"></label></div>
     <div class="form-row"><button class="btn primary">Save alerts</button><button type="button" class="btn" id="testAlert">Send a test</button><span id="testAlertOut" class="muted"></span></div></form></div>
-  <div class="card"><h3>Users</h3><table>${users.map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${u.username === ME.username ? "" : `<button class="btn small danger" data-deluser="${esc(u.username)}">Delete</button>`}</td></tr>`).join("")}</table>
+  <div class="card" data-tab="users"><h3>Users</h3><table>${users.map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${u.username === ME.username ? "" : `<button class="btn small danger" data-deluser="${esc(u.username)}">Delete</button>`}</td></tr>`).join("")}</table>
     <form id="userForm" class="form-row" style="margin-top:10px"><label>Username<input name="username" required></label><label>Password<input name="password" type="password" minlength="8" required></label>
     <label>Role<select name="role"><option>viewer</option><option>admin</option></select></label><button class="btn primary">Add / update</button></form>
     <form id="bulkPwForm" class="form-row" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
@@ -929,7 +728,8 @@ async function renderSettings() {
       <button class="btn danger">Change on all users</button>
     </form></div>
   </div>
-  <div class="card"><h3>Audit log</h3><div class="log">${auditRows.map((r) => `<div><span class="muted">${esc(fmtTime(r.ts))}</span> <b>${esc(r.user)}</b> ${esc(r.action)} <span class="muted">${esc(r.detail)}</span></div>`).join("") || '<span class="muted">Empty</span>'}</div></div>`;
+  <div class="card" data-tab="audit"><h3>Audit log</h3><div class="log">${auditRows.map((r) => `<div><span class="muted">${esc(fmtTime(r.ts))}</span> <b>${esc(r.user)}</b> ${esc(r.action)} <span class="muted">${esc(r.detail)}</span></div>`).join("") || '<span class="muted">Empty</span>'}</div></div>`;
+  settingsTab();
   $("#alForm").elements.min_severity.value = a.min_severity;
   const nums = (f) => Object.fromEntries([...new FormData(f)].map(([kk, vv]) => [kk, Number(vv)]));
   $("#thForm").onsubmit = async (e) => { e.preventDefault(); await api("/api/settings", { method: "PUT", body: { thresholds: nums(e.target) } }); toast("Saved"); };

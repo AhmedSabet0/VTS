@@ -154,7 +154,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(900)
         check(f"navigation: {view}", page.evaluate(test) and page.get_attribute(f"#shell [data-page='{view}']", "aria-current") == "page")
 
-    for route, want in (("overview", "Sites along the canal"), ("problems", "problems"), ("incidents", "Incidents"), ("analysis", "Analysis"),
+    for route, want in (("overview", "Sites along the canal"), ("problems", "problems"), ("incidents", "Incidents"), ("analysis", "Root cause"),
                         ("logs", "Logs"), ("devices", "BR-KAP01-CE01"), ("hosts", "Hosts"), ("settings", "Settings"), ("map", "Port Said DC")):
         page.goto(URL + "/#/" + route)
         page.wait_for_timeout(1300)

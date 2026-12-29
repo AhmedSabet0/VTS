@@ -27,31 +27,15 @@
     <div id="labels"></div>
     <div id="tip"></div>
 
-    <div id="search" role="search">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="11" cy="11" r="7" />
-        <path d="M20 20l-3.5-3.5" />
-      </svg>
-      <input
-        id="q"
-        type="search"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder="Device, IP, VLAN or cable"
-        aria-label="Search devices"
-      />
-      <div id="results" class="glass"></div>
-    </div>
-
     <div id="modes">
       <div class="seg" role="group" aria-label="View">
-        <button type="button" data-mode="physical" aria-pressed="true">Physical</button>
-        <button type="button" data-mode="logical" aria-pressed="false">Logical</button>
-        <button type="button" data-mode="failure" aria-pressed="false">Failure test</button>
+        <button type="button" data-mode="physical" aria-pressed="true" title="The racks, devices and cables as they stand">Physical</button>
+        <button type="button" data-mode="logical" aria-pressed="false" title="Routing: VPNs, VDOMs and tunnels">Logical</button>
+        <button type="button" data-mode="failure" aria-pressed="false" title="Pick a device and see what goes down with it">Failure test</button>
         <button type="button" id="b2d" title="Flat schematic of every device">2D</button>
       </div>
       <div class="seg" role="group" aria-label="Explain">
-        <button type="button" id="bFlows">Traffic flows</button>
+        <button type="button" id="bFlows" title="The way traffic takes between two sites">Traffic flows</button>
       </div>
     </div>
     <button id="menuBtn" class="glass" type="button">Sites</button>
@@ -76,7 +60,7 @@
         <button type="button" data-hue="type">By type</button>
       </div>
       <div class="tg">
-        <button class="chip" id="tSpin" type="button" aria-pressed="true">Orbit</button>
+        <button class="chip" id="tSpin" type="button" aria-pressed="true" title="Turn the picture slowly by itself">Turn slowly</button>
       </div>
     </div>
     <button id="home" class="glass" type="button">Whole canal</button>
@@ -93,9 +77,11 @@
 
     <script src="/static/shell.js"></script>
     <script src="/static/zabbix.js"></script>
+    <script src="/static/net.js"></script>
     <script>
       SHELL.mount();
-      SHELL.slot().append(document.getElementById("modes"), document.getElementById("search"));
+      SHELL.slot().append(document.getElementById("modes"));
+      FIND.mount(SHELL.slot(), (hit) => window.OPEN3D && OPEN3D.hit(hit)); // features/open.js shows a result here, without leaving
     </script>
     <script src="assets/vendor/three/three.min.js"></script>
     <script src="assets/vendor/three/OrbitControls.js"></script>
@@ -126,7 +112,7 @@
     <script src="assets/js/sim/workspace.js"></script>
     <script src="assets/js/sim/windows.js"></script>
     <script src="assets/js/features/packet-tracer.js"></script>
-    <script src="assets/js/ui/sites-and-search.js"></script>
+    <script src="assets/js/ui/sites.js"></script>
     <script src="assets/js/ui/pointer.js"></script>
     <script src="assets/js/core/main.js"></script>
     <script src="assets/js/features/live.js"></script>
@@ -134,5 +120,6 @@
     <script src="assets/js/map/tiles.js"></script>
     <script src="assets/js/map/overlays.js"></script>
     <script src="assets/js/features/map-view.js"></script>
+    <script src="assets/js/features/open.js"></script>
   </body>
 </html>

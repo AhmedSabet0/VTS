@@ -5,6 +5,8 @@
 - **بياخد من الأجهزة نفسها:** ping كل 30 ثانية، وSNMP كل دقيقة من كل راوتر وسويتش وفايروول. بيقرا حالة كل بورت والـ traffic والـ errors، والـ CPU والـ memory والـ uptime، وحالة أعضاء الـ stack، وحالة الـ HA في الـ FortiGate.
 - **Topology:** نفس الـ 3D chart بتاع الشبكة، بس live. الجهاز الواقع بيتلوّن أحمر وعليه X، والـ links بتاعته بتبقى حمرا. الأجهزة المعزولة بتبقى رمادي شفاف، والـ hosts الواقعة بتتلوّن أحمر. ولو فيه Incident، كابلات الخطة بتترسم خطوط برتقاني بأرقام وبتخضرّ لما الـ link يقوم. ولما تضغط على أي جهاز، هتلاقي فوق الـ ports بتاعته قسم **Live** فيه الـ ping والـ CPU والـ memory، وكل بورت مكتوب جنبه link up أو down والـ traffic. فيه كمان رسمة 2D من زرار **2D**.
 - **Map (الصفحة الرئيسية):** كل المواقع على صورة قمر صناعي حقيقية للقناة، ومعاها ارتفاعات الأرض. من بعيد كل موقع marker لونه حالته live، والمواقع القريبة من بعض بتتجمع في marker واحد. ولما تقرّب بيبقى برج رادار أو مبنى بضل. اضغط على موقع تطير له ويفتحلك بياناته، و**Open site topology** بيدخلك جوه الأجهزة والكابلات. خطوط الـ MPLS والـ Private1 مرسومة بين المواقع وبتحمرّ لما تقع. فيه 4 أشكال: **Satellite** و**Terrain** و**Light** (أبيض وأزرق فاتح زي الواجهة) و**Dark** (التفاصيل في الجزء 13).
+- **بحث واحد لأي حاجة (`Ctrl K` من أي صفحة):** اسم جهاز أو host أو موقع، IP، بورت (`SW03 1/0/7`)، label أو KNC بتاع كابل (`WN287`)، VLAN، أو حتى نوع الجهاز (`printer`). ولو الـ IP مش عند حد، بيقولك تبع أنهي VLAN وموقع. في الـ 3D نفس البحث بينوّرلك الكابل في مكانه.
+- **صفحة لكل حاجة:** Sites وDevices وHosts وCables وVLANs، وكل اسم في أي صفحة لينك لصفحته. صفحة الجهاز فيها وش السويتش الحقيقي بلمبات live، تدوس على بورت تشوف الكابل من أوله لآخره (الجزء 15).
 - **Overview:** حالة الشبكة كلها في شاشة واحدة: المواقع على خط القناة بالكيلو، والـ problems، والـ WAN links لكل موقع، وأبطأ الأجهزة وأكترها ضغط، وآخر الـ events.
 - **Packet simulator:** workspace كامل لاختبار أي connection، خطوة بخطوة من جهاز لجهاز (الجزء 11).
 - **الـ topology live:**
@@ -17,8 +19,8 @@
   - الفني بيدوس **Mark moved** بعد ما ينقل الكابل. ولما السويتش يقول إن البورت الجديد بقى up، الخطوة بتخضرّ لوحدها (**Link up**).
   - الخطة كلها بتتبعت في الـ alert، والـ Incident بيتطبع PDF.
 - **الـ risks من Zabbix:** طول ما الدنيا مستقرة مفيش حاجة بتظهر. أول ما Zabbix يقول إن فيه risk من `Average` فما فوق، الجهاز والموقع بيتعلّموا بمثلث أحمر، وبتطلع popup window في أي صفحة إنت فاتحها، ومنها **Show it** بيوديك على الجهاز نفسه (الجزء 14).
-- **Failure drill:** من أي جهاز تقدر تشوف "لو وقع هيحصل إيه"، والخطة بتاعته على الرسمة، من غير ما تلمس الشبكة.
-- **Problems** بـ severity، و**Alerts** على Email وTeams وTelegram وأي webhook، و**graphs** لكل جهاز وكل بورت، و**Hosts** (الـ 235 جهاز اللي في الـ IP List) بالـ ping، و**users** (admin / viewer) و**audit log**.
+- **What if it fails?:** من أي جهاز تقدر تشوف "لو وقع هيحصل إيه"، والخطة بتاعته على الرسمة، من غير ما تلمس الشبكة.
+- **Problems** بـ severity، و**Alerts** على Email وTeams وTelegram وأي webhook، و**graphs** لكل جهاز وكل بورت، و**Hosts** (الـ 235 جهاز اللي في الـ port mapping بالـ ping، ومعاهم الـ virtual machines اللي في الـ IP List)، و**users** (admin / viewer) و**audit log**.
 
 ---
 
@@ -63,8 +65,8 @@ docker compose up -d          # من غير --build
 
 1. **Devices:** كل الأجهزة ظاهرة بالـ IP اللي في الـ port mapping، والـ ping شغال عليهم من الأول. لو IP مختلف، ادخل على الجهاز وعدّله.
 2. **SNMP لكذا جهاز مرة واحدة:** اعمل filter بالـ site أو النوع، وعلّم على الأجهزة، ودوس **SNMP settings for selected…**. الـ IP مش بيتغيّر من هنا.
-3. **Test SNMP:** من صفحة الجهاز. هيقولك رد ولا لأ، وعدد البورتات اللي اتربطت بالـ port mapping. ولو بورت ما اتربطش، اختار اسمه الصح في خانة **Override** جنبه واعمل Save.
-4. **Hosts:** الـ ping شغال على كل الـ hosts. تقدر تقفله لـ site كامل أو لـ host معيّن.
+3. **Test SNMP:** من صفحة الجهاز، تاب **Settings**. هيقولك رد ولا لأ، وعدد البورتات اللي اتربطت بالـ port mapping. ولو بورت ما اتربطش (مكتوب عليه **No reading**)، اختار اسمه الصح من **Settings** في نفس الصفحة، جدول **Port names on the device**، واعمل Save.
+4. **Hosts:** الـ ping شغال على كل الـ hosts. تقدر تقفله لـ site كامل أو لـ host معيّن من زرار **Choose what to ping**.
 5. **Settings:** فعّل الـ alerts (غالباً Email على الـ SMTP الداخلي، لأن مفيش إنترنت)، وجرّبها بزرار **Send a test**.
 
 ### ربط البورتات
@@ -164,7 +166,7 @@ end
 | FortiGate HA out of sync | High |
 | Host مش بيرد | Warning |
 
-الأرقام كلها بتتغيّر من **Settings → Triggers**.
+الأرقام كلها بتتغيّر من **Settings → Monitoring**.
 
 **الـ suppression:** لو راوتر موقع وقع، السويتش والـ hosts اللي وراه بيبقوا problems بس **suppressed**. بيظهروا رمادي ومش بيبعتوا alert، فبيوصلك alert واحد عن السبب الحقيقي. ده متحسوب من الـ topology نفسها.
 
@@ -179,7 +181,7 @@ pip install openpyxl
 python tools/build_topology.py <فولدر الـ port mapping> <IP_List.xlsx> topology/topology.json
 ```
 
-وبعدين من **Settings → Reload topology**. الأجهزة والبورتات الجديدة بتتضاف، والـ IPs والـ SNMP اللي إنت حاططهم بيفضلوا زي ما هم. الفولدر `topology/` متركّب جوه الـ container، فمش محتاج build تاني.
+وبعدين من **Settings → Monitoring → Reload topology**. الأجهزة والبورتات الجديدة بتتضاف، والـ IPs والـ SNMP اللي إنت حاططهم بيفضلوا زي ما هم. الفولدر `topology/` متركّب جوه الـ container، فمش محتاج build تاني.
 
 وحدّث الرسمة 3D من نفس الملفات:
 
@@ -225,7 +227,7 @@ docker compose exec -T db pg_dump -U vtsmon vtsmon | gzip > nettwin-$(date +%F).
 
 ## 10. تحليل اللوجز والـ root cause بالـ AI
 
-صفحة **Analysis** بتجمّع كل حاجة بتحصل في الشبكة وتقولك السبب الحقيقي ودليله. الشغل على 3 طبقات:
+صفحة **Problems → Root cause** بتجمّع كل حاجة بتحصل في الشبكة وتقولك السبب الحقيقي ودليله. الشغل على 3 طبقات:
 
 1. **التجميع:** الـ syslog والـ SNMP traps من كل الأجهزة والسيرفرات، والـ ping والـ SNMP، والـ tunnels والـ alarms من الـ vManage.
 2. **الـ correlation (من غير AI):** قواعد ثابتة بتستخدم الـ topology، وبتطلّع **finding** فيه:
@@ -321,7 +323,7 @@ end
 ### الـ SD-WAN من الـ vManage
 
 1. اعمل user **read-only** على الـ vManage.
-2. من **Settings → SD-WAN (vManage API)** حط الـ URL (مثلاً `https://100.64.10.2`) والـ user، وفعّل الإعداد.
+2. من **Settings → SD-WAN** حط الـ URL (مثلاً `https://100.64.10.2`) والـ user، وفعّل الإعداد.
 
 السيستم هيقرا من الـ vManage الـ BFD sessions والـ app-route statistics (الـ loss والـ latency والـ jitter) والـ control connections والـ alarms كل دقيقتين. وأسامي الأجهزة في الـ vManage لازم تبقى زي الـ port mapping.
 
@@ -441,7 +443,7 @@ NetTwin بيقرا من الـ Zabbix API (JSON-RPC) كل 30 ثانية. شغا�
    ```
    بيشتغل من أي جهاز شايف الـ Zabbix ومن غير أي مكتبات. الـ token بيتطبع مرة واحدة.
 2. من **Settings → Zabbix**: حط العنوان والـ token، ودوس **Test connection**، وبعدها علّم **On** ودوس **Save**.
-3. من صفحة **Zabbix** راجع كل host اتربط بأنهي جهاز. الربط بالـ IP الأول وبعدين بالاسم، والغلط بتصلّحه بزرار **Change**.
+3. من **Problems → Zabbix** راجع كل host اتربط بأنهي جهاز. الربط بالـ IP الأول وبعدين بالاسم، والغلط بتصلّحه بزرار **Change**.
 
 - **الـ firewall:** من سيرفر NetTwin لـ Zabbix على TCP 80 أو 443 بس. مفيش حاجة مطلوبة في الاتجاه التاني.
 - **لو Zabbix على نفس السيرفر:** اكتب الـ IP بتاع السيرفر، مش `localhost`، لأن `localhost` جوه الـ container هو الـ container نفسه.
@@ -467,7 +469,30 @@ NetTwin بيقرا من الـ Zabbix API (JSON-RPC) كل 30 ثانية. شغا�
 
 الـ role اللي السكربت بيعملها مسموح لها بـ 7 methods بس: `host.get` و`hostgroup.get` و`item.get` و`problem.get` و`trigger.get` و`event.get` و`event.acknowledge`. ماتقدرش تقفل problem ولا تغيّر أي إعداد. الـ token متشفّر في الـ database ومش بيرجع للـ browser، ولو العنوان اتغيّر لازم يتكتب من جديد.
 
-**تجربة من غير Zabbix:** في الـ demo mode، من **Analysis** اختار سيناريو من اللي أوله Zabbix.
+**تجربة من غير Zabbix:** في الـ demo mode، من **Problems → Root cause** اختار سيناريو من اللي أوله Zabbix.
+
+---
+
+## 15. إزاي توصل لأي معلومة
+
+| عايز تعرف | روح فين |
+|---|---|
+| فيه مشكلة دلوقتي؟ | **Problems**. الرقم اللي على الشمال هو عدد المفتوح |
+| السبب مين؟ | **Problems → Root cause** |
+| سويتش وقع، أنقل أنهي كابلات؟ | **Problems → Incidents** |
+| البورت ده رايح فين؟ | صفحة الجهاز، ودوس على البورت في الـ front panel |
+| الـ IP ده بتاع مين؟ | `Ctrl K` واكتبه |
+| فين بورت فاضي؟ | **Cables → Free ports** |
+| الـ backup ports؟ | **Cables → Backup ports** |
+| الـ VLAN والـ gateway في موقع معيّن؟ | **VLANs** وفلتر بالموقع |
+| لو الجهاز ده وقع؟ | زرار **What if it fails?** في صفحته، أو **Failure test** في الـ 3D |
+
+- **القوايم:** بحث وفلاتر وترتيب من عنوان العمود، و**Download CSV** بينزّل اللي ظاهر بس. الفلتر بيتكتب في الـ address، فتقدر تبعت اللينك لزميلك يفتحه على نفس النتيجة.
+- **Hosts:** مكتوب **Not pinged** على الـ virtual machines، لأنها في الـ IP list بس ومفيش بورت رايح لها. **Ping it now** في صفحتها بيجرّبها فوراً.
+- **Not in the lists** في صفحة الـ VLAN: أول IPs مش مستخدمة في الـ IP list والـ port mapping. اعمل ping قبل ما تستخدم أي واحد فيهم.
+- **Help** تحت على الشمال: نفس الجدول ده، ومعنى كل كلمة ولون.
+
+**لينكات تفتح الحاجة على طول:** `/#/device/NAME`، `/#/device/NAME/port/G1%2F0%2F7`، `/#/site/KEY`، `/#/vlan/102`، وفي الـ 3D `/3d/?dev=NAME&port=G1/0/7` و`/3d/?view=failure&dev=NAME`.
 
 ---
 
@@ -476,12 +501,12 @@ NetTwin بيقرا من الـ Zabbix API (JSON-RPC) كل 30 ثانية. شغا�
 ```
 app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
                 basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، zabbix.py (الـ Zabbix API)، rca.py (الـ correlation)، agent.py (الـ AI)
-web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). overview.js وanalysis.js. zabbix.js: الـ popups في كل الصفحات، وzabbix-page.js: صفحة Zabbix
-web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor، وfeatures/risks.js علامات الـ Zabbix
+web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). net.js: الشبكة كلها في مكان واحد (port mapping + IP list) والبحث. pages.js وdevice-page.js: صفحات الـ Sites والـ Devices والـ Hosts والـ Cables والـ VLANs. overview.js وanalysis.js. zabbix.js: الـ popups في كل الصفحات، وzabbix-page.js: صفحة Zabbix
+web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor، وfeatures/risks.js علامات الـ Zabbix، وfeatures/open.js بيفتح أي حاجة من البحث أو من لينك
                 assets/js/map/: أرضية الخريطة (tiles.js) والخطوط والمراكب (overlays.js)
                 assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)
 topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
 tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة. zabbix_token.py: الـ user والـ token بتوع Zabbix
-tests/          engine.test.mjs وtest_api.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
+tests/          engine.test.mjs وtest_api.py وtest_topology.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_pages_ui.py وtest_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
 docs/           DEPLOY.md: التركيب والتحديث على السيرفر
 ```
