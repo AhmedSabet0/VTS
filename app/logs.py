@@ -15,7 +15,7 @@ import time
 
 from sqlalchemy import and_, desc, or_, select
 
-from . import config, topo
+from . import config, people, topo
 from .db import LogEvent, Session
 from .state import STATE, now
 
@@ -242,6 +242,7 @@ def ingest(ev, src_ip, source="syslog"):
     STATS["received"] += 1
     STATS["by_source"][source] += 1
     apply_state(rec)
+    people.from_log(rec)
     return rec
 
 

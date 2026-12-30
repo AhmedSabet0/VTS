@@ -136,6 +136,45 @@ class Finding(Base):
     ai_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class Person(Base):
+    """One account of the Active Directory, as the script on the domain controller last sent it."""
+    __tablename__ = "people"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)   # the logon name, lower case
+    name: Mapped[str] = mapped_column(String(120))                   # as the directory writes it
+    display: Mapped[str] = mapped_column(String(160), default="")
+    dept: Mapped[str] = mapped_column(String(120), default="")
+    title: Mapped[str] = mapped_column(String(120), default="")
+    sid: Mapped[str] = mapped_column(String(80), default="")
+    groups: Mapped[list] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    admin: Mapped[bool] = mapped_column(Boolean, default=False)      # in a group that can change the domain
+    gone: Mapped[bool] = mapped_column(Boolean, default=False)       # deleted from the directory; the history stays
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SignIn(Base):
+    """What somebody did with an account: signed in, locked the screen, typed a wrong password..."""
+    __tablename__ = "signins"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    uid: Mapped[str] = mapped_column(String(40), unique=True)        # one event is stored once, however often it is sent
+    ts: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(String(12))                    # in, out, lock, unlock, fail, lockout, account, program, config, boot, cleared
+    who: Mapped[str] = mapped_column(String(160), default="")        # Person.id, or computer\name for a local account
+    name: Mapped[str] = mapped_column(String(160), default="")
+    host_key: Mapped[str | None] = mapped_column(String(140), nullable=True)  # device name or host key of the topology
+    host: Mapped[str] = mapped_column(String(120), default="")
+    site: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    via: Mapped[str] = mapped_column(String(16), default="")         # console, rdp, cached, network, domain, ssh...
+    src: Mapped[str] = mapped_column(String(4), default="dc")        # dc: a domain controller, pc: the computer itself, dev: a network device
+    logon: Mapped[str] = mapped_column(String(24), default="")       # ties a sign-out to its sign-in
+    frm: Mapped[str] = mapped_column(String(140), default="")        # where a remote session came from
+    detail: Mapped[str] = mapped_column(Text, default="")
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    __table_args__ = (Index("ix_signins_ts", "ts"), Index("ix_signins_who_ts", "who", "ts"), Index("ix_signins_host_ts", "host_key", "ts"))
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy import desc, select
 
-from . import agent, alerts, basemap, config, crypto, discover, engine, logs, passwords, poller, rca, remote_auth, sdwan, sim, topo, zabbix
+from . import agent, alerts, basemap, config, crypto, discover, engine, logs, passwords, people, poller, rca, remote_auth, sdwan, sim, topo, zabbix
 from .db import Audit, DeviceCfg, Finding, HostCfg, Incident, Problem, Sample, Session, Setting, Trend, User, init_db
 from .state import STATE, now
 
@@ -43,7 +43,7 @@ async def startup():
     await engine.load_config()
     await logs.start_receivers()
     for coro in (engine.ping_loop(), engine.snmp_loop(), engine.host_loop(), engine.retention_loop(),
-                 logs.flush_loop(), sdwan.sdwan_loop(), zabbix.loop(), rca.rca_loop(), agent.worker()):
+                 logs.flush_loop(), sdwan.sdwan_loop(), zabbix.loop(), people.loop(), rca.rca_loop(), agent.worker()):
         TASKS.append(asyncio.create_task(coro))
     TASKS.append(asyncio.create_task(discover.first_run()))
     TASKS.append(asyncio.create_task(basemap.warm(basemap.site_points())))
@@ -410,13 +410,7 @@ _PINGING = set()
 @functools.lru_cache(maxsize=1)
 def listed_ips():
     """Every address of the IP list, also those of virtual machines, which no port leads to."""
-    try:
-        with open(os.path.join(WEB3D, "data", "network-data.js"), encoding="utf-8") as f:
-            text = f.read()
-        data = json.loads(text[text.index("{"):].rstrip().rstrip(";"))
-        return frozenset(r["ip"] for r in data["ip"].values() if r.get("ip"))
-    except (OSError, ValueError, KeyError):
-        return frozenset()
+    return frozenset(r["ip"] for r in topo.ip_list().values() if r.get("ip"))
 
 
 @app.post("/api/tools/ping")
@@ -610,7 +604,7 @@ async def history(obj: str, metric: str, hours: int = 24, u=Depends(current_user
 
 # ---------------- settings, users, audit ----------------
 SECRET_PATHS = [("alerts", "email", "password"), ("alerts", "telegram", "token"), ("sdwan", "password"), ("ai", "api_key"),
-                ("zabbix", "token")]
+                ("zabbix", "token"), ("ad", "token_hash")]
 
 
 def _get(d, path):
@@ -646,8 +640,16 @@ async def put_settings(body: dict, u=Depends(admin)):
             body["zabbix"] = zabbix.seal({**STATE.settings.get("zabbix", {}), **body["zabbix"]}, STATE.settings.get("zabbix", {}))
         except zabbix.ZabbixError as e:
             raise HTTPException(400, str(e))
+    if "ad" in body:  # only this one is set by hand; the token has a button of its own
+        try:
+            days = int(body["ad"].get("keep_days"))
+        except (TypeError, ValueError, AttributeError):
+            raise HTTPException(400, "Give the number of days to keep sign-ins")
+        if not 1 <= days <= 3650:
+            raise HTTPException(400, "Sign-ins can be kept from 1 to 3650 days")
+        body["ad"] = {**STATE.settings.get("ad", {}), "keep_days": days}
     async with Session() as s:
-        for key in ("thresholds", "alerts", "keep", "logs", "sdwan", "ai", "zabbix"):
+        for key in ("thresholds", "alerts", "keep", "logs", "sdwan", "ai", "zabbix", "ad"):
             if key not in body:
                 continue
             new = body[key]
@@ -842,6 +844,89 @@ async def get_sdwan(u=Depends(current_user)):
 
 
 # ---------------- Zabbix ----------------
+# ---------------- people: accounts of the Active Directory and their sign-ins (app/people.py) ----------------
+WINDOWS_TOOLS = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "tools", "windows"))
+
+
+@app.get("/tools/windows/{name}")
+async def windows_tool(name: str):
+    """The scripts, for a domain controller to fetch. They hold no address and no token."""
+    if name not in ("Install-NetTwinForwarder.ps1", "NetTwin-Forwarder.ps1"):
+        raise HTTPException(404, "No such script")
+    return FileResponse(os.path.join(WINDOWS_TOOLS, name), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/ingest/windows")
+async def ingest_windows(request: Request):
+    if not people.token_ok(request.headers.get("authorization")):
+        await asyncio.sleep(0.5)
+        raise HTTPException(401, "The token is not valid. Make a new one in Settings, Active Directory, and install the script again.")
+    raw = b""
+    async for part in request.stream():
+        raw += part
+        if len(raw) > 8_000_000:
+            raise HTTPException(413, "Too much in one push")
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise ValueError("Not an object")
+        return await people.ingest(body, request.client.host if request.client else "")
+    except ValueError as e:
+        raise HTTPException(400, str(e)[:200])
+
+
+@app.post("/api/ad/token")
+async def ad_token(u=Depends(admin)):
+    """A new token, shown once. The one before it stops working."""
+    tok = people.new_token()
+    val = {**STATE.settings.get("ad", {}), "token_hash": people.token_hash(tok), "token_at": now().isoformat()}
+    async with Session() as s:
+        r = await s.get(Setting, "ad")
+        if r:
+            r.value = val
+        else:
+            s.add(Setting(key="ad", value=val))
+        await s.commit()
+    await audit(u, "ad.token", "new token for the domain controllers")
+    await engine.load_config()
+    return {"token": tok}
+
+
+@app.delete("/api/ad/sources/{computer}")
+async def ad_forget(computer: str, u=Depends(admin)):
+    if people.SOURCES.pop(computer, None) is None:
+        raise HTTPException(404, "Not in the list")
+    await audit(u, "ad.forget", computer)
+    return {"ok": True}
+
+
+@app.get("/api/ad/status")
+async def ad_status(u=Depends(admin)):
+    return people.status()
+
+
+@app.get("/api/people")
+async def get_people(u=Depends(admin)):
+    return await people.overview()
+
+
+@app.get("/api/signins")
+async def get_signins(host: str = "", q: str = "", kind: str = "", days: int = 1, u=Depends(admin)):
+    if host:
+        return await people.at_host(host)
+    return await people.activity(days=min(max(days, 1), 365), q=q.strip()[:80], kind=kind[:12])
+
+
+@app.get("/api/people/{pid:path}")
+async def get_person(pid: str, days: int = 14, opened: int = 0, u=Depends(admin)):
+    d = await people.person(pid, min(max(days, 1), 365))
+    if d is None:
+        raise HTTPException(404, "No such account, and no sign-in with that name")
+    if opened:  # who looks at whom is on record too
+        await audit(u, "people.view", d["name"])
+    return d
+
+
 @app.get("/api/zabbix/status")
 async def zabbix_status(u=Depends(current_user)):
     Z, c = STATE.zabbix, STATE.settings.get("zabbix", {})

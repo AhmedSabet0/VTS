@@ -15,6 +15,7 @@ const SHELL = (() => {
     devices: '<rect x="3" y="4.5" width="18" height="6" rx="1.2"/><rect x="3" y="13.5" width="18" height="6" rx="1.2"/><path d="M6.5 7.5h.01M6.5 16.5h.01M10 7.5h7.5M10 16.5h7.5"/>',
     hosts: '<rect x="3" y="4.5" width="18" height="11.5" rx="1.5"/><path d="M8.5 20h7M12 16v4"/>',
     analysis: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 11.5l2-2.5 2 2.5 2-3"/>',
+    people: '<circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.4-3.6 2.8-5.6 6.2-5.6s5.8 2 6.2 5.6M15.6 4.9a3.4 3.4 0 0 1 0 6.2M17.4 14.3c2.2.7 3.5 2.5 3.8 5.2"/>',
     logs: '<path d="M5 3.5h14v17H5zM8.5 8h7M8.5 12h7M8.5 16h4"/>',
     sites: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
     cables: '<path d="M5 3.5v5M9 3.5v5M3.5 8.5h7v2.5a3.5 3.5 0 0 1-7 0zM7 14.5V17a3.5 3.5 0 0 0 7 0V8a3.2 3.2 0 0 1 6.4 0v12.5"/>',
@@ -30,6 +31,7 @@ const SHELL = (() => {
     null,
     ["problems", "Problems", "/#/problems"],
     ["logs", "Logs", "/#/logs"],
+    ["people", "People", "/#/people"],
     null,
     ["sites", "Sites", "/#/sites"],
     ["devices", "Devices", "/#/devices"],
@@ -39,6 +41,7 @@ const SHELL = (() => {
     ["help", "Help", "/#/help"],
     ["settings", "Settings", "/#/settings"],
   ];
+  const ADMIN = new Set(["people", "settings"]); // only an administrator has these
   let H = {};
   const el = (id) => document.getElementById(id);
 
@@ -50,7 +53,7 @@ const SHELL = (() => {
       "afterbegin",
       `<aside id="shell"><a class="logo" href="/3d/"><img src="/static/get-group-logo.svg" alt="GET Group">NetTwin</a>
         <nav aria-label="Main">${ITEMS.map((x) =>
-          x ? `<a href="${x[2]}" data-page="${x[0]}"${x[0] === "help" ? ' class="end"' : x[0] === "settings" ? " hidden" : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${I[x[0]]}</svg>${x[1]}<b id="nb-${x[0]}"></b></a>` : "<hr>").join("")}</nav></aside>
+          x ? `<a href="${x[2]}" data-page="${x[0]}"${x[0] === "help" ? ' class="end"' : ADMIN.has(x[0]) ? " hidden" : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${I[x[0]]}</svg>${x[1]}<b id="nb-${x[0]}"></b></a>` : "<hr>").join("")}</nav></aside>
       <header id="topbar"><div id="tbMid"></div><div id="tbEnd"><div class="tb-stat" id="tbStat"></div><a class="tb-demo" id="tbDemo" href="/#/help" title="These numbers are made up, for trying NetTwin. For the real network set DEMO_MODE=0 on the server." hidden>Demo data</a><span class="tb-live" id="tbLive" title="">Live</span>
         <div class="tb-user"><button type="button" id="tbUser" aria-haspopup="true" aria-expanded="false" aria-label="Account">?</button>
           <div class="tb-menu" id="tbMenu" hidden><p id="tbWho"></p><button type="button" id="tbPw">Change password</button><button type="button" id="tbOut">Sign out</button></div></div></div></header>`,
@@ -86,7 +89,7 @@ const SHELL = (() => {
     el("tbUser").textContent = (me.username || "?").slice(0, 2);
     el("tbWho").innerHTML = `<b>${esc(me.username)}</b>${me.role === "admin" ? "Administrator" : "Viewer"}`;
     el("tbDemo").hidden = !me.demo;
-    document.querySelector('#shell [data-page="settings"]').hidden = me.role !== "admin";
+    for (const p of ADMIN) document.querySelector(`#shell [data-page="${p}"]`).hidden = me.role !== "admin";
   }
   // the counts come out of the same /api/state payload on every page
   function state(s) {

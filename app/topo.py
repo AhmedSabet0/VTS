@@ -1,10 +1,25 @@
 """Topology: devices, ports, links and hosts from topology.json, plus the graph logic
 (who is cut off by a failure, which failure is the real cause, and the cable-move plan)."""
 
+import functools
 import json
+import os
 import re
 
 from . import config
+
+WEB3D = os.path.realpath(os.path.join(config.WEB_DIR, "..", "web3d"))
+
+
+@functools.lru_cache(maxsize=1)
+def ip_list():
+    """The IP list, name -> its row. It also has the virtual machines, which no port leads to."""
+    try:
+        with open(os.path.join(WEB3D, "data", "network-data.js"), encoding="utf-8") as f:
+            text = f.read()
+        return json.loads(text[text.index("{"):].rstrip().rstrip(";"))["ip"]
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def one_each(links):

@@ -122,6 +122,12 @@
   #shell nav hr { margin: 3px 0; }
   #shell .logo { padding: 8px 0 6px; }
 }
+@media (max-height: 720px) and (min-width: 861px) {
+  #shell nav a { min-height: 36px; padding-block: 2px; }
+  #shell nav svg { width: 15px; height: 15px; }
+  #shell nav hr { margin: 2px 0; }
+  #shell nav { padding-bottom: 4px; }
+}
 
 /* ---------------------------------------------------------------- top bar */
 #topbar {

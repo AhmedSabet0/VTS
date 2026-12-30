@@ -515,17 +515,53 @@ NetTwin بيقرا من الـ Zabbix API (JSON-RPC) كل 30 ثانية. شغا�
 
 ---
 
+## 16. الـ Active Directory: مين دخل على أنهي جهاز
+
+صفحة **People** فيها كل حساب في الـ domain، ومعاه كل جهاز دخل عليه وإمتى، والباسوردات اللي اترفضت. الصفحات بتتعمل لوحدها من الـ AD، مش محتاج تضيف حد بإيدك. الـ admin بس هو اللي بيشوفها، وأي حد يفتح صفحة شخص بيتسجل في الـ audit log.
+
+### الربط
+
+1. **Settings → Active Directory**، اكتب عنوان NetTwin اللي الـ Domain Controller يقدر يوصله، ودوس **Make the command**.
+2. افتح PowerShell كـ administrator على **كل** Domain Controller، والصق الأمر. كل DC بيسجل الـ logins اللي هو راجعها بس، فلو نسيت واحد هيبقى فيه logins ناقصة.
+3. اسمح على الـ FortiGate من الـ DCs لسيرفر NetTwin على البورت بتاعه (8080 لو ما غيرتوش). مفيش أي connection في الاتجاه التاني.
+
+الأمر بيعمل scheduled task اسمها `NetTwin Forwarder` شغالة بحساب SYSTEM، في `C:\Program Files\NetTwin`، والـ log بتاعها `forwarder.log` في نفس الفولدر. NetTwin مش بياخد أي باسورد من الـ domain. وكمان بيشغّل الـ audit subcategories اللي محتاجها (Kerberos Authentication Service وCredential Validation وUser Account Management وSecurity Group Management وLogon وLogoff وAccount Lockout وOther Logon/Logoff). لو فيه GPO بتظبط الـ advanced audit policy هي اللي بتمشي، فشغّلهم فيها هي، وضيف `-KeepAudit` للأمر.
+
+علشان تشيله: `.\Install-NetTwinForwarder.ps1 -Uninstall`
+
+### مين بيعرف إيه
+
+| المصدر | بيقول | مش بيقول |
+|---|---|---|
+| الـ Domain Controller | مين دخل، من أنهي جهاز، والباسورد الغلط، والحساب اللي اتقفل، واللي اتضاف لـ group | خرج إمتى، ولسه داخل ولا لأ |
+| الـ workstation نفسها (نفس السكريبت مع `-Role Workstation`) | الخروج، وقفل الشاشة، والـ RDP وجاي منين، ومع `-Programs` البرامج اللي اتشغلت | اللي حصل جوه البرنامج |
+| السويتشات والراوترات والـ FortiGate (الـ syslog، الجزء 10) | مين دخل عليها ومنين، ومين غيّر الـ config | |
+
+- الجهاز بيتعرف من الـ IP اللي الـ request جه منه، ومقارنته بالـ IP List.
+- الـ Windows بيجدد الـ Kerberos ticket لوحده كل حوالي 10 ساعات، وده بيظهر على الـ DC زي login جديد.
+- لو الـ workstation مش واصلة لأي DC، المستخدم بيدخل بالباسورد المحفوظ عليها، والـ DC مش هيشوفه. السكريبت على الـ workstation بيشوفه.
+- حساب مشترك بيقول الحساب دخل، مش مين. لازم حساب لكل شخص.
+- حساب local على جهاز بيظهر باسم `COMPUTER\name`، ومش بيتخلط بحساب الـ domain اللي بنفس الاسم.
+
+**Worth a look** في أول الصفحة: حساب اتقفل، 5 محاولات غلط في 10 دقايق، كذا اسم اتجرب من نفس الجهاز، حد اتضاف لـ group من الـ admins، الـ Security log اتمسح، أو حساب داخل على كذا جهاز في نفس الوقت.
+
+الـ logins بتفضل 180 يوم، وتقدر تغيرها من نفس الصفحة. في الـ demo mode الناس اللي في الصفحة وهميين، وبيتمسحوا أول ما أول DC يبعت.
+
+**الاختبارات:** `python tests/test_people.py` (ومعاه `tests/test_forwarder.ps1` لو فيه PowerShell)، و`python tests/test_people_ui.py` من المتصفح.
+
+---
+
 ## الملفات
 
 ```
 app/            الـ backend (FastAPI): الـ polling والـ problems والـ incidents والـ API
-                basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، zabbix.py (الـ Zabbix API)، rca.py (الـ correlation)، agent.py (الـ AI)
+                basemap.py (صور الخريطة والـ cache)، logs.py (syslog/traps)، sdwan.py (vManage)، zabbix.py (الـ Zabbix API)، people.py (الـ AD والـ logins)، rca.py (الـ correlation)، agent.py (الـ AI)
 web/            الصفحات. shell.css وshell.js: التصميم الموحد والـ navigation (ألوان الثيم كلها في أول shell.css). net.js: الشبكة كلها في مكان واحد (port mapping + IP list) والبحث. pages.js وdevice-page.js: صفحات الـ Sites والـ Devices والـ Hosts والـ Cables والـ VLANs. overview.js وanalysis.js. zabbix.js: الـ popups في كل الصفحات، وzabbix-page.js: صفحة Zabbix
 web3d/          الرسمة 3D (three.js جواها، من غير إنترنت). features/live.js بيربطها بالـ monitor، وfeatures/risks.js علامات الـ Zabbix، وfeatures/open.js بيفتح أي حاجة من البحث أو من لينك
                 assets/js/map/: أرضية الخريطة (tiles.js) والخطوط والمراكب (overlays.js)
                 assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)
 topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
 tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة. zabbix_token.py: الـ user والـ token بتوع Zabbix
-tests/          engine.test.mjs وtest_api.py وtest_topology.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_pages_ui.py وtest_map_ui.py وtest_simulator_ui.py وtest_connection_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
+tests/          engine.test.mjs وtest_api.py وtest_topology.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_pages_ui.py وtest_map_ui.py وtest_simulator_ui.py وtest_connection_ui.py. test_people.py وtest_people_ui.py وtest_forwarder.ps1: الـ AD والـ logins. fake_agent.py: SNMP agent وهمي للتجربة
 docs/           DEPLOY.md: التركيب والتحديث على السيرفر
 ```

@@ -281,7 +281,7 @@ function renderBanner() {
    PAGES (pages.js, device-page.js) holds the pages of the inventory. */
 const PAGES = {};
 let ARGS = [], QUERY = new URLSearchParams();
-const PART_OF = { incident: "problems", incidents: "problems", analysis: "problems", zabbix: "problems", device: "devices", host: "hosts", site: "sites", vlan: "vlans", map: "topology", password: "overview" };
+const PART_OF = { incident: "problems", incidents: "problems", analysis: "problems", zabbix: "problems", person: "people", device: "devices", host: "hosts", site: "sites", vlan: "vlans", map: "topology", password: "overview" };
 window.addEventListener("hashchange", () => route());
 function route(soft) {
   const [path, query] = (location.hash.replace(/^#\/?/, "") || "map").split("?");

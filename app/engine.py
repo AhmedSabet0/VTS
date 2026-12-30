@@ -494,7 +494,9 @@ async def rollup():
             s.add_all([Trend(hour=start, obj=o, metric=m, vmin=a, vavg=b, vmax=c) for o, m, a, b, c in rows])
         await s.execute(delete(Sample).where(Sample.ts < now() - dt.timedelta(days=keep["history_days"])))
         await s.execute(delete(Trend).where(Trend.hour < now() - dt.timedelta(days=keep["trend_days"])))
+        from . import people
         from .db import Finding, LogEvent
+        await people.purge(s)
         await s.execute(delete(LogEvent).where(LogEvent.ts < now() - dt.timedelta(days=keep.get("log_days", 30))))
         await s.execute(delete(Finding).where(Finding.ended < now() - dt.timedelta(days=max(90, keep.get("log_days", 30)))))
         await s.commit()

@@ -92,7 +92,7 @@ async () => {
   r = await go(SH, IL, "HTTPS"); T("  HTTPS still passes", r.ok, r);
   SIMRULES.set("DC-ISMAILIA", { def: "deny", rules: [] }); PKT.rebuild(true);
   r = await go(SH, IL); T("no rule matches and the rest is denied", r.at === FW && r.code === "policy" && has(r, /When no rule matches/) && has(r, /SD-WAN tunnel itself/), r); SIMRULES.clear(); PKT.rebuild(true);
-  g(ILN).closed.add("3389"); r = await go(SH, IL, "RDP"); T("a closed port: the network is fine, the host refuses", r.code === "refused" && has(r, /refuses TCP 3389/) && has(r, /network carries it there and back/), r); g(ILN).closed.clear();
+  PKT.ST.closed.set(ILN, new Set(["3389"])); PKT.rebuild(true); r = await go(SH, IL, "RDP"); T("a closed port: the network is fine, the host refuses", r.code === "refused" && has(r, /refuses TCP 3389/) && has(r, /network carries it there and back/), r); PKT.ST.closed.delete(ILN); PKT.rebuild(true);
 
   /* the monitor sees it down */
   const LV = window.__live.LV, live = LV.st, c = JSON.parse(JSON.stringify(live)); c.devices[CE].status = "down"; LV.st = c; PKT.liveChanged();

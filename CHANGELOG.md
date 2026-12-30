@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.8.0, 2026-12-30
+- **People: the accounts of the Active Directory, and which computer each one signs in to.** A page for every account of the domain, made by itself from the directory: where he is signed in, the computers he used, every sign-in, refusal and lockout. The page of a computer says who signed in to it, and the page of a device who signed in to it and who changed its configuration. The search finds people too.
+- **Connected with one command on each domain controller** (Settings, Active Directory). The script sends the list of accounts and the events of the Security log. It only sends: NetTwin holds no password of the domain and opens no connection to a controller. While NetTwin is away it keeps its place in the log and sends the rest later.
+- The same script on a workstation adds the sign-out, the locked screen, Remote Desktop and, with `-Programs`, the programs that were started. Without it a session is never shown as open, because a domain controller does not see the end of one.
+- **Worth a look**: lockouts, bursts of wrong passwords, several names tried from one computer, somebody added to an administrators group, a cleared Security log, one account at several computers at once.
+- Administrators only. Opening somebody's page is written to the audit log. Sign-ins are kept for 180 days, or as many as you set.
+- The menu fits a window of 665 px in height again.
+- New files: `app/people.py`, `web/people.js`, `tools/windows/`, `tests/test_people.py`, `tests/test_people_ui.py`, `tests/test_forwarder.ps1`. Two new tables, made at the first start. No new dependency.
+
 ## 4.7.0, 2026-12-30
 - **Test a connection, at the left of the Packet simulator.** Type a source and a destination, as an address or a name, or pick them on the drawing. Ping, a known service, or any TCP or UDP port. The answer says whether they reach each other, then every device on the way, there and back: the ports, the VLAN, the route, the tunnel. A step opens on the configuration the device used for that packet.
 - **When it does not get through, it names the device and the reason**: no route (and whether the SD-WAN tunnel behind it is down, on MPLS and on Private1, and why), a firewall rule or the deny at its end, a VLAN missing on a trunk or a port in the wrong VLAN, a cable cut, a port shut, a device down, an address nobody has, a host without a gateway, a closed port, or an answer that is lost on its way back. It gives the commands to check on the real device, and the lines that would fix it where they are known, with a button to try them in the simulated network.

@@ -320,6 +320,8 @@ const NET = (() => {
     ["Incidents and cable plans", "outage steps moved", "/#/incidents"],
     ["Zabbix", "risk trigger", "/#/zabbix"],
     ["Logs", "syslog trap event", "/#/logs"],
+    ["People", "user account sign in login logon active directory ad who", "/#/people", 1],
+    ["Sign-in activity", "login logon log who refused password lockout", "/#/people/activity", 1],
     ["Sites", "location branch radar", "/#/sites"],
     ["Devices", "router switch firewall inventory", "/#/devices"],
     ["Hosts", "server workstation virtual machine vm printer camera ups", "/#/hosts"],
@@ -332,12 +334,14 @@ const NET = (() => {
     ["Alerts by e-mail, Teams and Telegram", "notification smtp webhook", "/#/settings/alerts", 1],
     ["Users", "account role add delete password", "/#/settings/users", 1],
     ["Zabbix connection", "settings token api", "/#/settings/zabbix", 1],
+    ["Active Directory connection", "settings domain controller token accounts", "/#/settings/ad", 1],
     ["SD-WAN connection", "settings vmanage api", "/#/settings/sdwan", 1],
     ["AI assistant settings", "model ollama", "/#/settings/ai", 1],
     ["Audit log", "who changed what", "/#/settings/audit", 1],
   ];
   let admin = false;
   let docs = null;
+  let people = []; // accounts of the directory, for administrators only
   function index() {
     if (docs) return docs;
     docs = [];
@@ -369,12 +373,13 @@ const NET = (() => {
         if (e.net) put("net", e.net.text, `VLAN ${v.id} at ${sn(e.site)}${v.use ? ", " + v.use : ""}`, e.gw ? "gateway " + e.gw : "", `${e.net.text} subnet network`, `${url.vlan(v.id)}/${E(e.site)}`);
     for (const v of N.vlans.values())
       put("vlan", "VLAN " + v.id, `${v.sites.size} site${v.sites.size === 1 ? "" : "s"}${v.use ? ", " + v.use : ""}`, "", `vlan ${v.id} ${v.use} ${v.uses.join(" ")}`, url.vlan(v.id), { id: v.id });
+    for (const p of people) put("person", p.display || p.name, [p.display ? p.name : "", p.dept].filter(Boolean).join(", "), "", `${p.name} ${p.display} ${p.dept} person user account`, `/#/person/${E(p.id)}`, { adm: 1 });
     for (const [t, words, href, adm] of GOTO) put("go", t, "", "", `${t} ${words}`, href, { adm });
     return docs;
   }
-  const LABEL = { site: "Sites", dev: "Devices", host: "Hosts", port: "Ports", cable: "Cables", vlan: "VLANs", net: "Subnets", go: "Go to" };
-  const SHOW = { site: 4, dev: 6, host: 7, port: 6, cable: 5, vlan: 3, net: 3, go: 4 };
-  const ALL = { dev: "/#/devices", host: "/#/hosts", cable: "/#/cables", vlan: "/#/vlans", site: "/#/sites" };
+  const LABEL = { site: "Sites", dev: "Devices", host: "Hosts", port: "Ports", cable: "Cables", vlan: "VLANs", net: "Subnets", person: "People", go: "Go to" };
+  const SHOW = { site: 4, dev: 6, host: 7, port: 6, cable: 5, vlan: 3, net: 3, person: 6, go: 4 };
+  const ALL = { dev: "/#/devices", host: "/#/hosts", cable: "/#/cables", vlan: "/#/vlans", site: "/#/sites", person: "/#/people" };
   function search(text) {
     const q = text.trim().toLowerCase().replace(/\bknc\s+/g, "");
     const words = q.split(/\s+/).filter(Boolean);
@@ -456,7 +461,14 @@ const NET = (() => {
       return live;
     },
     setLive: (s) => (live = s),
-    setAdmin: (on) => (admin = on),
+    setAdmin: (on) => {
+      admin = on;
+      if (!on) return void ((people = []), (docs = null));
+      fetch("/api/people", { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : { people: [] }))
+        .then((d) => ((people = d.people.filter((p) => !p.gone)), (docs = null)))
+        .catch(() => {});
+    },
     forget: () => ((P = N = docs = null)),
   };
 })();

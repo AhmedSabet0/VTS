@@ -57,6 +57,7 @@ const SECTIONS = {
     ["monitoring", "Monitoring", "#/settings/monitoring"],
     ["alerts", "Alerts", "#/settings/alerts"],
     ["zabbix", "Zabbix", "#/settings/zabbix"],
+    ["ad", "Active Directory", "#/settings/ad"],
     ["logs", "Logs", "#/settings/logs"],
     ["sdwan", "SD-WAN", "#/settings/sdwan"],
     ["ai", "AI assistant", "#/settings/ai"],
@@ -458,6 +459,7 @@ PAGES.help = (args, soft) => {
       ${q("Which port is free?", "Cables, Free ports.", "#/cables?show=free")}
       ${q("Which VLAN and gateway does a site use?", "VLANs, then choose the site.", "#/vlans")}
       ${q("Can A reach B?", "Simulator: type a source and a destination. It shows the way, or the device that stops it and why.", "/3d/?view=sim")}
+      ${isAdmin() ? q("Who signed in to this computer?", "Its page, at the bottom. People has every account and where it signs in.", "#/people") : ""}
       ${q("What did a device log?", "Its page, Events. Logs has all of them.", "#/logs")}</ul></div>
     <div><div class="card"><h3>What the states mean</h3><dl class="gloss">
       <dt>${dot("up")}</dt><dd>Answers ping.</dd><dt>${dot("down")}</dt><dd>Does not answer, and the way to it is fine. This is the one to repair.</dd>

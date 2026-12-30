@@ -75,6 +75,8 @@ DEFAULT_SETTINGS = {
     # "map" ties a Zabbix host to an object by hand: {"zabbix host": device name or host key, or "-" for none}
     "zabbix": {"enabled": False, "url": "", "token": "", "verify_tls": True, "interval": 30, "min_severity": "Average",
                "groups": "", "popup": True, "sound": False, "trust_ping": True, "map": {}},
+    # The script on a domain controller sends with a token; only its hash is kept. See app/people.py.
+    "ad": {"token_hash": "", "token_at": "", "keep_days": 180},
     "ai": {"enabled": False, "url": "http://ollama:11434", "model": "qwen3:14b", "api_key": "",
            "language": "ar", "auto_analyze": True, "min_severity": "Average", "timeout": 240},
     # First-run discovery: the design already carries every management IP, so the only thing a
