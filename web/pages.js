@@ -313,7 +313,7 @@ PAGES.host = (args, soft) => {
   if (!soft || !$("#hostPage")) {
     $("#view").innerHTML = `<div id="hostPage">${crumbs('<a href="#/hosts">Hosts</a>', siteLink(h.site), esc(h.name))}
       <div class="page-h"><h2>${esc(h.name)}</h2><span id="hState"></span><span class="muted">${esc(hostRole(h))}</span><span class="grow"></span>
-        ${h.ip ? '<button type="button" class="btn small" id="hPing">Ping it now</button>' : ""}${h.conns.length ? `<a class="btn small" href="${esc(NET.url.mapHost(h.key))}">Show in 3D</a>` : ""}</div>
+        ${h.ip ? '<button type="button" class="btn small" id="hPing">Ping it now</button>' : ""}${h.ip ? `<a class="btn small" href="${esc(NET.url.test(h.ip))}">Test a connection from it</a>` : ""}${h.conns.length ? `<a class="btn small" href="${esc(NET.url.mapHost(h.key))}">Show in 3D</a>` : ""}</div>
       <p id="hPingOut" role="status" hidden></p><div id="hCables"></div>
       <div class="grid2"><div class="card" id="hCard"><h3>Address</h3><div class="kv" id="hKv"></div></div><div class="card"><h3>Same network${e ? `, ${esc(e.net.text)}` : ""}</h3><div id="hMates"></div></div></div></div>`;
     if ($("#hPing")) $("#hPing").onclick = () => pingNow(h.ip, $("#hPing"), $("#hPingOut"));
@@ -457,7 +457,7 @@ PAGES.help = (args, soft) => {
       ${q("What has this IP address?", "Type it in the search. An address nobody has shows its VLAN and site.", "#/hosts")}
       ${q("Which port is free?", "Cables, Free ports.", "#/cables?show=free")}
       ${q("Which VLAN and gateway does a site use?", "VLANs, then choose the site.", "#/vlans")}
-      ${q("Can A reach B?", "Simulator: send a packet and watch each hop.", "/3d/?view=sim")}
+      ${q("Can A reach B?", "Simulator: type a source and a destination. It shows the way, or the device that stops it and why.", "/3d/?view=sim")}
       ${q("What did a device log?", "Its page, Events. Logs has all of them.", "#/logs")}</ul></div>
     <div><div class="card"><h3>What the states mean</h3><dl class="gloss">
       <dt>${dot("up")}</dt><dd>Answers ping.</dd><dt>${dot("down")}</dt><dd>Does not answer, and the way to it is fine. This is the one to repair.</dd>

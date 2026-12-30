@@ -206,7 +206,7 @@ const WIN = (() => {
   const table = (hd, rows, none) => (rows.length ? `<table class="sm-t"><thead><tr>${hd.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>` : `<p class="nt">${none}</p>`);
   let devTab = {};
   const terms = new Map(); // host -> lines
-  function device(it) {
+  function device(it, tab) {
     const net = PKT.net(),
       n = net.nodes.get(it.node);
     const o = it.ep || it.dev;
@@ -216,6 +216,7 @@ const WIN = (() => {
       ? [["ip", "IP configuration"], ["cmd", "Command prompt"], ["srv", "Services"]]
       : [["if", "Interfaces"], ["rt", "Routing"], ["arp", "ARP"], ...(n.sw ? [["mac", "MAC table"]] : []), ...(n.omp ? [["tun", "Tunnels"]] : []), ...(n.kind === "fw" ? [["pol", "Policy"]] : []), ["cmd", "Test"]];
     const kind = host ? "host" : n.kind;
+    if (tab) devTab[kind] = tab;
     let t = devTab[kind];
     if (!list.some((x) => x[0] === t)) t = list[0][0];
     const dn = net.downNodes.has(it.key);
@@ -267,17 +268,18 @@ const WIN = (() => {
       "dev",
       it.ep ? it.ep.name : n.members ? n.members.join(" + ") : n.id,
       `${it.ep ? it.ep.role || "Host" : KIND[it.dev.kind].label}, ${sites[it.site].title}${dn ? ", down" : n.ha && !net.active(n.id) ? ", HA standby" : ""}`,
-      `<div class="acts"><button type="button" data-a="pdu">Ping from here</button>${host ? "" : `<button type="button" data-a="cli">Open CLI</button>`}<button type="button" data-a="pow">${dn ? "Switch on" : "Switch off"}</button>${real ? `<button type="button" data-a="real" title="A real ping from the monitoring server, not a simulation">Real ping</button>` : ""}</div><p id="wnReal" class="nt" hidden></p>${tabs(list, t)}<div class="pane">${body}</div>`,
+      `<div class="acts"><button type="button" data-a="from">Test from here</button><button type="button" data-a="to">Test to here</button>${host ? "" : `<button type="button" data-a="cli">Open CLI</button>`}<button type="button" data-a="pow">${dn ? "Switch on" : "Switch off"}</button>${real ? `<button type="button" data-a="real" title="A real ping from the monitoring server, not a simulation">Real ping</button>` : ""}</div><p id="wnReal" class="nt" hidden></p>${tabs(list, t)}<div class="pane">${body}</div>`,
       {
         redraw: () => cur.dev && (document.activeElement && cur.dev.el.contains(document.activeElement) && document.activeElement.tagName === "INPUT" ? null : device(it)),
         wire: (bd) => {
           wireTabs(bd, (x) => ((devTab[kind] = x), device(it)));
           bd.querySelectorAll("[data-a]").forEach((b) =>
             b.addEventListener("click", () => {
-              if (b.dataset.a === "pdu") {
+              if (b.dataset.a === "from" || b.dataset.a === "to") {
+                const ip = PKT.epIp(it.key);
+                if (!ip) return PKT.say(`${it.label} has no address in the IP list.`);
                 shut("dev");
-                PKT.setTool("pdu");
-                PKT.clickItem(it);
+                PROBE.use(b.dataset.a === "from" ? "a" : "b", ip);
               } else if (b.dataset.a === "cli") {
                 if (SIMX.canCli(it.dev)) SIMX.open(it.dev);
                 else PKT.say("This device has no console in the design data.");

@@ -372,6 +372,25 @@ docker compose --profile ai up -d
 
 من الـ 3D أو من أي صفحة دوس **Simulator**، أو افتح `/3d/?view=sim`.
 
+### اختبار connection بين جهازين
+
+القايمة اللي على الشمال، **Test a connection**:
+
+1. اكتب الـ **Source** والـ **Destination**، IP أو اسم الجهاز، أو دوس علامة الهدف واختاره من على الرسمة.
+2. سيبها **Ping**، أو اختار service زي HTTPS وRDP، أو TCP/UDP port بنفسك.
+3. دوس **Check**.
+
+- **لو وصل:** الطريق خطوة خطوة رايح وراجع، ومرقّم على الرسمة. دوس على أي خطوة تشوف الـ configuration اللي الجهاز استخدمه للـ packet دي.
+- **لو وقع:** اسم الجهاز والسبب. مثلاً مفيش route (وليه الـ tunnel واقع على MPLS وعلى Private1)، أو الـ firewall عامل block، أو VLAN مش مسموحة على trunk، أو بورت في VLAN غلط، أو كابل مقطوع، أو الرد هو اللي ضاع في الرجوع.
+- **Check it on the real device:** الأوامر اللي تكتبها على الجهاز الحقيقي علشان تتأكد.
+- **What would fix it:** السطور اللي بتصلّح المشكلة لما تكون معروفة. **Try it here** بيجرّبها في الشبكة الـ simulated بس.
+- **Ping both for real:** ping حقيقي للاتنين من سيرفر NetTwin، مش من الـ source.
+- **لينك جاهز:** `/3d/?view=sim&from=10.1.107.3&to=10.1.1.20&with=HTTPS`، أو `with=TCP:8080`.
+
+النتيجة محسوبة من ملفات التصميم، مش مقرية من الأجهزة. والـ firewall بيتحسب مسموح ومكتوب إنه مش معروف، لحد ما تضيف الـ rules بتاعته.
+
+### باقي الأدوات
+
 - **Simple PDU:** اضغط على الـ source وبعدين الـ destination. ده ping رايح جاي.
 - **Complex PDU:** اختار الـ application (HTTP وHTTPS وSSH وRDP وDNS وSNMP وغيرهم) والـ ports والـ TTL والـ size، ومرة واحدة أو periodic.
 - **Simulation mode:** زرار **Forward** بيحرّك كل الـ PDUs جهاز واحد، و**Play** بيمشّيهم لوحدهم، و**Back** بيرجّع خطوة. **Realtime** بيجيب النتيجة على طول.
@@ -383,12 +402,12 @@ docker compose --profile ai up -d
 - **Backup cables:** بيبيّن البورتات الاحتياطية اللي في الـ port mapping. اضغط على واحد وانقل الكابل عليه.
 - **Cold start:** بيبدأ والـ ARP والـ MAC tables فاضية، فبتشوف الـ ARP وبتشوف أول packet بيقع عند الراوتر زي الحقيقة.
 - **Live state:** أي جهاز واقع في المراقبة بيبقى واقع في الـ simulator كمان.
-- **Check connectivity:** بيختبر كل المواقع مع بعض، وكل host مع الـ gateway بتاعه، أو source واحد مع كل الـ hosts، وبيقول السبب لكل حاجة مش شغالة.
+- **Check every site to every other site:** تحت الفورم، بيختبر كل المواقع مع بعض، وكل host مع الـ gateway بتاعه، أو source واحد مع كل الـ hosts، وبيقول السبب لكل حاجة مش شغالة.
 - **Real ping:** من شاشة أي جهاز، ping حقيقي من السيرفر نفسه، علشان تقارن المفروض بالواقع. شغال على العناوين اللي في الـ topology بس.
 
 **بيتحسب من إيه؟** الكابلات والـ VLANs من الـ port mapping، والعناوين والـ routing من الـ LLD والـ CLI، والـ gateways من الـ IP list. الوقت في الـ simulator بيعدّ أجهزة (1 ms لكل جهاز)، مش latency حقيقي. الـ OSPF والـ OMP والـ BFD بيتحسبوا، ومش بيظهروا كـ packets في الـ event list.
 
-**الاختبارات:** `node --test tests/engine.test.mjs` للـ engine، و`python tests/test_api.py` للـ API.
+**الاختبارات:** `node --test tests/engine.test.mjs` للـ engine، و`python tests/test_connection_ui.py` لاختبار الـ connection: بيكسر الشبكة بكل طريقة ويتأكد إن السبب والجهاز صح، و`python tests/test_api.py` للـ API.
 
 ---
 
@@ -507,6 +526,6 @@ web3d/          الرسمة 3D (three.js جواها، من غير إنترنت)
                 assets/js/sim/: الـ packet simulator (engine.js الـ forwarding، model.js بناء الشبكة، workspace.js وwindows.js الواجهة)
 topology/       topology.json: الأجهزة والبورتات والـ links والـ hosts
 tools/          build_topology.py: بيبني الـ topology من ملفات الـ Excel. 3d/build_basemap.py: الخريطة المدمجة وخط القناة. zabbix_token.py: الـ user والـ token بتوع Zabbix
-tests/          engine.test.mjs وtest_api.py وtest_topology.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_pages_ui.py وtest_map_ui.py وtest_simulator_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
+tests/          engine.test.mjs وtest_api.py وtest_topology.py وtest_map.py وtest_zabbix.py، ومن المتصفح test_pages_ui.py وtest_map_ui.py وtest_simulator_ui.py وtest_connection_ui.py. fake_agent.py: SNMP agent وهمي للتجربة
 docs/           DEPLOY.md: التركيب والتحديث على السيرفر
 ```

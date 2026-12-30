@@ -547,10 +547,23 @@
     bfd(a, x, b, y) {
       return this.walk(a, x, b, y) && this.walk(b, y, a, x);
     }
+    /* why no tunnel between two edges is up: for each colour both have, where its way ends */
+    tunnelLost(a, b) {
+      const out = [];
+      for (const x of a.omp.tlocs)
+        for (const y of b.omp.tlocs) {
+          if (x.color !== y.color) continue;
+          this.lost = null;
+          if (!this.bfd(a, x, b, y)) out.push({ color: x.color, ...this.lost });
+        }
+      return out;
+    }
     walk(a, x, b, y) {
+      const lose = (n, code, info) => ((this.lost = { n, code, ...info }), false);
       const ia = a.ifs.get(x.iface),
         ib = b.ifs.get(y.iface);
-      if (!ia || !ib || !ia.ip || !ib.ip || !this.ifUp(a, ia) || !this.ifUp(b, ib)) return false;
+      if (!ia || !ia.ip || !this.ifUp(a, ia)) return lose(a, "ifdown", { i: ia });
+      if (!ib || !ib.ip || !this.ifUp(b, ib)) return lose(b, "ifdown", { i: ib });
       let n = a,
         vrf = "0",
         out = ia,
@@ -558,21 +571,21 @@
       if (inNet(ib.ip, ia.ip, ia.len)) nh = ib.ip;
       else {
         const r = this.staticsOf(a, "0").find((r) => inNet(ib.ip, r.net, r.len) && inNet(r.via, ia.ip, ia.len));
-        if (!r) return false;
+        if (!r) return lose(a, "static", { dst: ib.ip, i: ia });
         nh = r.via;
       }
       for (let k = 0; k < 24; k++) {
         const o = this.owner(n, out, nh);
-        if (!o) return false;
+        if (!o) return lose(n, "nh", { nh, i: out });
         if (o.i.ip === ib.ip) return o.n === b;
         n = o.n;
         vrf = o.i.vrf;
         const r = this.underlay(n, vrf, ib.ip);
-        if (!r) return false;
+        if (!r) return lose(n, "noroute", { dst: ib.ip, vrf });
         out = n.ifs.get(r.iface);
         nh = r.via || ib.ip;
       }
-      return false;
+      return lose(n, "loop", { dst: ib.ip });
     }
     underlay(n, vrf, ip) {
       let best = null;
@@ -710,6 +723,8 @@
       this.t = 0;
       this.q = [];
       this.seq = 0;
+      this.evs = 0;
+      this.ev = null;
       this.events = [];
       this.flows = new Map();
       this.wait = new Map(); // packets held for ARP
@@ -721,6 +736,7 @@
       const f = {
         id: ++FLOW,
         src: p.src,
+        srcIp: p.srcIp || null, // which of its own addresses the source uses; else the one it leaves from
         vrf: p.vrf,
         dst: p.dst,
         app: p.app || "PING",
@@ -735,6 +751,7 @@
         ref: p.ref || null,
         status: "progress",
         why: "",
+        code: "", // the kind of failure, in one word: see drop()
         sent: this.t,
         done: null,
         pending: 0,
@@ -746,6 +763,8 @@
       return f;
     }
     enqueue(x) {
+      // the event that put this PDU on its way: following it back from the end gives the path
+      if (x.par === undefined) x.par = x.origin || !this.ev ? null : this.ev.n;
       x.s = ++this.seq;
       x.flow.pending++;
       this.q.push(x);
@@ -775,7 +794,8 @@
       const f = x.flow;
       const n = this.net.nodes.get(x.node);
       const ev = {
-        n: this.events.length + 1,
+        n: ++this.evs,
+        par: x.par,
         t: x.t,
         flow: f.id,
         color: f.color,
@@ -798,13 +818,13 @@
         if (!c || !this.net.cableUp(c)) {
           this.push(ev);
           ev.at = x.from;
-          this.drop(1, "The cable went down while the frame was on it.");
+          this.drop(1, "The cable went down while the frame was on it.", "link");
           return this.after(f);
         }
       }
       this.push(ev);
       if (!n || !this.net.nodeUp(n.id)) {
-        this.drop(1, x.node + " is powered off.");
+        this.drop(1, x.node + " is powered off.", "power");
         return this.after(f);
       }
       if (x.origin) this.originate(n, f);
@@ -820,29 +840,42 @@
       f.pending--;
       if (f.pending > 0 || f.status !== "progress") return;
       const held = [...this.wait].find(([, l]) => l.some((w) => w.flow === f));
+      const silent = (node, iface, nh, ev) => {
+        f.why = `${node.split("/").pop()} asked who has ${nh} and nothing in its VLAN answered, so the packet was never sent.`;
+        Object.assign(f, { code: "arp", dropAt: node, dropEv: ev, info: { nh, iface } });
+      };
       if (held) {
-        const [node, , nh] = held[0].split("|");
+        const [node, iface, nh] = held[0].split("|");
         f.status = "fail";
-        f.why = f.why || `${node.split("/").pop()} asked who has ${nh} and nothing in its VLAN answered, so the packet was never sent.`;
+        if (!f.why) silent(node, iface, nh, held[1].find((w) => w.flow === f).ev);
+      } else if (f.code === "arpfirst" && !this.net.nodes.get(f.dropAt).arp.has(f.info.iface + "|" + f.info.nh)) {
+        /* the ARP request that went out in its place was not answered either */
+        f.status = "fail";
+        silent(f.dropAt, f.info.iface, f.info.nh, f.dropEv);
       } else if (f.oneWayOk) f.status = "ok";
       else {
         f.status = "fail";
         f.why = f.why || "No answer came back.";
+        f.code = f.code || "noanswer";
       }
       f.done = this.t;
     }
     L(side, layer, text) {
       if (this.opt.record) this.ev[side].push([layer, text]);
     }
-    drop(layer, why) {
+    /* code: link, nocable, ifdown, power (layer 1); vlan, stp, tag, mac, standby, arpfirst, arp
+       (layer 2); noroute, nogw, noip, tunnel, ttl, nothost (layer 3); policy, refused (layer 4).
+       info: what the code is about, for whoever explains it */
+    drop(layer, why, code, info) {
       const ev = this.ev,
         f = this.flows.get(ev.flow);
       ev.st = "drop";
       ev.why = why;
+      ev.code = code || "";
       this.L("in", layer, why);
       if (!f.quiet && !ev.flood) {
         f.why = f.why || ev.at + ": " + why;
-        f.dropAt = f.dropAt || ev.at;
+        if (!f.dropAt) Object.assign(f, { dropAt: ev.at, dropEv: ev.n, code: code || "", info: info || null });
       }
     }
 
@@ -852,7 +885,7 @@
       ev.st = "origin";
       const vrf = n.kind === "host" ? "h" : f.vrf || defaultVrf(n);
       f.vrf = vrf;
-      if (n.kind === "host" && ![...n.ifs.values()].some((i) => i.ip)) return this.drop(3, n.id + " has no IP address.");
+      if (n.kind === "host" && ![...n.ifs.values()].some((i) => i.ip)) return this.drop(3, n.id + " has no IP address.", "noip");
       const mine = this.local(n, vrf, f.dst);
       if (mine) {
         this.L("in", 3, `${f.dst} is ${n.id}'s own address: the PDU never leaves the device.`);
@@ -867,7 +900,7 @@
           : f.proto === "TCP"
             ? { sport: f.sport, dport: f.dport, flags: "SYN", seq: 0, ack: 0 }
             : { sport: f.sport, dport: f.dport, info: (APPS[f.app] || {}).ask || "datagram" };
-      const ip = { src: null, dst: f.dst, ttl: f.ttl, proto: f.proto, tos: f.tos, id: f.id, size: f.size, l4 };
+      const ip = { src: f.srcIp, dst: f.dst, ttl: f.ttl, proto: f.proto, tos: f.tos, id: f.id, size: f.size, l4 };
       if (f.proto === "ICMP") this.L("out", 3, `The ping process creates an ICMP echo request, sequence ${f.icmpSeq}.`);
       else {
         if (f.app !== f.proto) this.L("out", 7, `${f.app} client opens a request to ${f.dst}.`);
@@ -887,18 +920,18 @@
       if (sp && sp.mode !== "routed") return this.bridgeIn(n, lp, fr, f);
       if (n.ha && !net.active(n.id)) {
         ev.flood = true;
-        return this.drop(2, "This unit is the standby member of the HA pair: it does not forward.");
+        return this.drop(2, "This unit is the standby member of the HA pair: it does not forward.", "standby");
       }
       const i = net.ifFor(n, lp, fr.tag);
       if (!i) {
         ev.flood = fr.dst === BCAST;
-        return this.drop(2, fr.tag == null ? `Untagged frame, and ${x.port} has no untagged interface.` : `The frame is tagged VLAN ${fr.tag} and no interface on ${x.port} uses that VLAN.`);
+        return this.drop(2, fr.tag == null ? `Untagged frame, and ${x.port} has no untagged interface.` : `The frame is tagged VLAN ${fr.tag} and no interface on ${x.port} uses that VLAN.`, "tag", { port: x.port, tag: fr.tag });
       }
-      if (!net.ifUp(n, i)) return this.drop(2, `${i.id} is down.`);
+      if (!net.ifUp(n, i)) return this.drop(2, `${i.id} is down.`, "ifdown", { iface: i.id });
       if (fr.tag != null) this.L("in", 2, `802.1Q tag ${fr.tag} selects interface ${i.id}.`);
       if (fr.dst !== BCAST && fr.dst !== i.mac) {
         ev.flood = true;
-        return this.drop(2, `The destination MAC ${fr.dst} is not this interface's address: the frame is ignored.`);
+        return this.drop(2, `The destination MAC ${fr.dst} is not this interface's address: the frame is ignored.`, "mac");
       }
       this.up(n, i, fr, f);
     }
@@ -920,7 +953,7 @@
               : net.blocked.has(n.id + "|" + lp + "|" + (fr.tag == null ? sp.native : fr.tag))
                 ? `${lp} is blocked by spanning tree in this VLAN.`
                 : `VLAN ${fr.tag == null ? sp.native + " (native)" : fr.tag} is not allowed on trunk ${lp}.`;
-        return this.drop(2, why);
+        return this.drop(2, why, / spanning tree /.test(why) ? "stp" : "vlan", { port: lp, vlan: sp.mode === "access" ? sp.vlan : fr.tag == null ? sp.native : fr.tag });
       }
       this.L("in", 2, `${lp} is ${sp.mode === "access" ? "an access port" : "a trunk"}: the frame belongs to VLAN ${v}.`);
       const key = v + "|" + fr.src;
@@ -943,7 +976,7 @@
         const lp = n.mac.get(v + "|" + fr.dst);
         if (lp != null && lp === from) {
           this.ev.flood = true;
-          return this.drop(2, "The destination is on the port the frame came from: filtered.");
+          return this.drop(2, "The destination is on the port the frame came from: filtered.", "mac");
         }
         if (lp != null && net.carries(n, lp, v) && net.lpUp(n, lp)) {
           this.L("out", 2, `MAC table: ${fr.dst} is on ${lp}, VLAN ${v}. The frame is switched out of that port.`);
@@ -962,13 +995,13 @@
         this.emit(n, lp, { ...fr, tag: net.egressTag(n, lp, v) }, f);
         sent++;
       }
-      if (!sent && this.ev.st !== "accept") this.drop(2, `No other live port carries VLAN ${v}: the frame goes nowhere.`);
+      if (!sent && this.ev.st !== "accept") this.drop(2, `No other live port carries VLAN ${v}: the frame goes nowhere.`, "vlan", { vlan: v });
     }
     /* put a frame on a cable */
     emit(n, lp, fr, f) {
       const pick = n.kind === "host" ? 0 : hash(fr.ip ? fr.ip.src + fr.ip.dst : fr.src);
       const far = this.net.farOf(n, lp, pick);
-      if (!far) return this.drop(1, `${lp} has no live cable.`);
+      if (!far) return this.drop(1, `${lp} has no live cable.`, "nocable", { port: lp });
       this.ev.fout = this.ev.fout || fr;
       this.L("out", 1, `Port ${far.port} sends the frame to ${far.node.id}.`);
       this.ev.outs.push({ port: far.port, cable: far.cable.id, to: far.node.id, toPort: far.toPort, frame: fr });
@@ -989,7 +1022,7 @@
         const a = fr.arp;
         if (!this.mineOn(n, i, a.tip)) {
           ev.flood = true;
-          return this.drop(2, `ARP asks for ${a.tip}, which is not this interface: ignored.`);
+          return this.drop(2, `ARP asks for ${a.tip}, which is not this interface: ignored.`, "mac");
         }
         n.arp.set(i.id + "|" + a.sip, a.smac);
         this.L("in", 2, `ARP table: ${a.sip} is at ${a.smac}.`);
@@ -1002,7 +1035,7 @@
         const k = n.id + "|" + i.id + "|" + a.sip,
           held = this.wait.get(k) || [];
         this.wait.delete(k);
-        for (const w of held) this.enqueue({ t: this.t, node: n.id, release: true, iface: i.id, nh: a.sip, ip: w.ip, flow: w.flow, from: n.id });
+        for (const w of held) this.enqueue({ t: this.t, node: n.id, release: true, iface: i.id, nh: a.sip, ip: w.ip, flow: w.flow, from: n.id, par: w.ev });
         return;
       }
       const ip = fr.ip;
@@ -1012,9 +1045,9 @@
         if (ip.esp) return this.decap(n, i, ip, f);
         return this.deliver(n, i, ip, f);
       }
-      if (n.kind === "host") return this.drop(3, `${ip.dst} is not an address of this host, and a host does not route.`);
+      if (n.kind === "host") return this.drop(3, `${ip.dst} is not an address of this host, and a host does not route.`, "nothost");
       if (ip.ttl <= 1) {
-        this.drop(3, "TTL would reach 0: the packet is discarded" + (n.kind === "fw" ? "." : " and ICMP time exceeded goes back."));
+        this.drop(3, "TTL would reach 0: the packet is discarded" + (n.kind === "fw" ? "." : " and ICMP time exceeded goes back."), "ttl");
         return this.icmpError(n, i.vrf, i, ip, "time-exceeded", f);
       }
       this.route(n, i.vrf, { ...ip, ttl: ip.ttl - 1 }, f, { in: i });
@@ -1037,7 +1070,9 @@
           3,
           n.kind === "host"
             ? `${ip.dst} is not on this subnet and the host has no working default gateway.`
-            : `No route to ${ip.dst} in ${vrfName(n, vrf)}.` + (other ? ` ${vrfName(n, other)} does have one.` : "")
+            : `No route to ${ip.dst} in ${vrfName(n, vrf)}.` + (other ? ` ${vrfName(n, other)} does have one.` : ""),
+          n.kind === "host" ? "nogw" : "noroute",
+          { vrf, dst: ip.dst, other: other || null }
         );
         if (!how.own && n.kind !== "fw") this.icmpError(n, vrf, how.in, ip, "unreachable", f);
         return;
@@ -1055,7 +1090,7 @@
       if (n.kind === "fw" && !how.own) {
         const v = this.policy(n, how.in, out, ip);
         this.ev.policy = v;
-        if (!v.ok) return this.drop(4, v.why);
+        if (!v.ok) return this.drop(4, v.why, "policy", { rule: v.rule, vrf: out.vrf });
         this.L("out", 4, v.why);
       }
       if (!how.own) this.L("out", 3, `TTL is now ${ip.ttl}. ${r.code === "C" ? "The destination is on a connected network." : `Next hop ${nh} out of ${out.id}.`}`);
@@ -1087,7 +1122,7 @@
       return { ok: true, assumed: true, why: "Permitted by assumption: no FortiGate policy table is loaded for this unit." };
     }
     resolve(n, i, nh, ip, f) {
-      if (!this.net.ifUp(n, i)) return this.drop(1, `${i.id} is down.`);
+      if (!this.net.ifUp(n, i)) return this.drop(1, `${i.id} is down.`, "ifdown", { iface: i.id });
       const mac = n.arp.get(i.id + "|" + nh);
       if (mac) {
         this.L("out", 2, `ARP table: ${nh} is at ${mac}. New Ethernet header, source ${i.mac}.`);
@@ -1097,16 +1132,16 @@
       const asked = this.wait.has(k);
       if (this.opt.glean && (n.kind === "router" || n.kind === "switch")) {
         this.wait.set(k, this.wait.get(k) || []);
-        this.drop(2, `${nh} is not in the ARP table. IOS drops this packet and sends an ARP request, so the next one gets through.`);
+        this.drop(2, `${nh} is not in the ARP table. IOS drops this packet and sends an ARP request, so the next one gets through.`, "arpfirst", { iface: i.id, nh });
       } else {
         this.L("out", 2, `${nh} is not in the ARP table: hold the packet and ask who has ${nh}.`);
         if (!asked) this.wait.set(k, []);
-        this.wait.get(k).push({ ip, flow: f });
+        this.wait.get(k).push({ ip, flow: f, ev: this.ev.n });
         this.ev.st = "buffer";
       }
       if (asked) return;
       const ev = this.ev;
-      this.ev = { ...ev, n: this.events.length + 1, type: "ARP", in: [], out: [], outs: [], fin: null, fout: null, st: "origin", why: "", route: null, last: null, cable: null, inPort: null };
+      this.ev = { ...ev, n: ++this.evs, par: ev.n, type: "ARP", in: [], out: [], outs: [], fin: null, fout: null, st: "origin", why: "", route: null, last: null, cable: null, inPort: null };
       this.push(this.ev);
       this.L("out", 2, `ARP request, broadcast: who has ${nh}? Tell ${i.ip}.`);
       this.link(n, i, { src: i.mac, dst: BCAST, et: "ARP", arp: { op: "request", smac: i.mac, sip: i.ip, tmac: "0000.0000.0000", tip: nh } }, f);
@@ -1114,7 +1149,7 @@
     }
     link(n, i, fr, f) {
       if (i.svi != null) return this.bridge(n, i.svi, fr, f, null);
-      if (i.port == null) return this.drop(2, `${i.id} has no port to send on.`);
+      if (i.port == null) return this.drop(2, `${i.id} has no port to send on.`, "nocable", { port: i.id });
       const fr2 = { ...fr, tag: i.tag };
       if (i.tag != null) this.L("out", 2, `802.1Q tag ${i.tag} for ${i.id}.`);
       this.emit(n, i.port, fr2, f);
@@ -1125,7 +1160,7 @@
       const net = this.net;
       const peer = net.nodes.get(r.peers[hash(ip.src + ip.dst) % r.peers.length]);
       const t = net.tunnel(n, peer);
-      if (!t) return this.drop(3, `The OMP route points at ${peer.id} and no tunnel to it is up.`);
+      if (!t) return this.drop(3, `The OMP route points at ${peer.id} and no tunnel to it is up.`, "tunnel", { peer: peer.id, vrf });
       const a = n.ifs.get(t.src.iface),
         b = peer.ifs.get(t.dst.iface);
       if (!ip.src) {
@@ -1150,7 +1185,7 @@
       let nh = b.ip;
       if (!inNet(b.ip, a.ip, a.len)) {
         const s = net.staticsOf(n, "0").find((s) => inNet(b.ip, s.net, s.len) && inNet(s.via, a.ip, a.len));
-        if (!s) return this.drop(3, `No VPN 0 route out of ${a.id} towards ${b.ip}.`);
+        if (!s) return this.drop(3, `No VPN 0 route out of ${a.id} towards ${b.ip}.`, "noroute", { vrf: "0", dst: b.ip });
         nh = s.via;
       }
       this.ev.nh = nh;
@@ -1166,7 +1201,7 @@
       this.L("in", 3, `Inner packet ${inner.src} → ${inner.dst}, TTL ${inner.ttl}.`);
       if (this.local(n, vrf, inner.dst)) return this.deliver(n, i, inner, f, vrf);
       if (inner.ttl <= 1) {
-        this.drop(3, "TTL would reach 0: the packet is discarded and ICMP time exceeded goes back.");
+        this.drop(3, "TTL would reach 0: the packet is discarded and ICMP time exceeded goes back.", "ttl");
         return this.icmpError(n, vrf, null, inner, "time-exceeded", f);
       }
       this.route(n, vrf, { ...inner, ttl: inner.ttl - 1 }, f, { in: i });
@@ -1192,6 +1227,7 @@
           return this.finish(f, "ok", "", ip);
         }
         this.L("in", 3, `ICMP ${l4.type === "time-exceeded" ? "time exceeded" : "destination unreachable"} from ${ip.src}.`);
+        if (l4.type === "port-unreachable") this.refused(f, ip);
         return this.finish(f, "fail", f.why || `${ip.src} answered ${l4.type === "time-exceeded" ? "time exceeded in transit" : "destination unreachable"}.`, ip);
       }
       const app = APPS[f.app] || {};
@@ -1224,6 +1260,7 @@
         this.L("out", 4, "The port is open: SYN-ACK.");
         return this.route(n, v, rev("SYN-ACK"), f, { own: true });
       }
+      if (l4.flags === "RST") this.refused(f, ip);
       if (l4.flags === "RST") return this.finish(f, "fail", `${ip.src} refused the connection on TCP ${l4.sport}.`, ip);
       if (l4.flags === "SYN-ACK") {
         f.connected = this.t;
@@ -1240,6 +1277,12 @@
         this.L("out", 7, `${f.app} answers: ${app.ans}.`);
         return this.route(n, v, rev("PSH-ACK", { info: app.ans }), f, { own: true });
       }
+    }
+    /* the far end is there and says no: nothing on the way is at fault */
+    refused(f, ip) {
+      if (f.dropAt) return;
+      const at = this.events.find((e) => e.flow === f.id && e.st === "accept" && e.at !== f.src);
+      Object.assign(f, { code: "refused", dropAt: at ? at.at : null, dropEv: at ? at.n : null, info: { port: f.dport, proto: f.proto } });
     }
     finish(f, st, why, ip) {
       if (f.status !== "progress") return;

@@ -49,8 +49,31 @@ const SIMSTORE = (() => {
     }
   }
 
+  /* what the 3D console changed that the server has no word for: routes, VLANs, host names */
+  const MORE = KEY + ".more";
+  if (fresh)
+    try {
+      sessionStorage.removeItem(MORE);
+    } catch (e) {}
+  function extra() {
+    if (fresh) return {};
+    try {
+      const j = JSON.parse(sessionStorage.getItem(MORE) || "{}");
+      return j && typeof j === "object" && !Array.isArray(j) ? j : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function putExtra(o) {
+    try {
+      if (Object.keys(o).length) sessionStorage.setItem(MORE, JSON.stringify(o));
+      else sessionStorage.removeItem(MORE);
+    } catch (e) {}
+  }
+
   function clear() {
     put([]);
+    putExtra({});
   }
 
   /* one entry of the set: the value it replaces is kept so the report can say what the last
@@ -69,5 +92,5 @@ const SIMSTORE = (() => {
     };
   }
 
-  return { KEY, rows, put, clear, row, navType, isFresh: () => fresh };
+  return { KEY, rows, put, extra, putExtra, clear, row, navType, isFresh: () => fresh };
 })();

@@ -100,12 +100,13 @@ PAGES.device = async (args, soft, moved) => {
     if ($("#devPage")?.dataset.dev !== name) {
       $("#view").innerHTML = `<div id="devPage" data-dev="${esc(name)}">${crumbs('<a href="#/devices">Devices</a>', siteLink(d.site), esc(name))}
         <div class="page-h"><h2>${esc(name)}</h2><span id="dState"></span><span class="muted">${esc(d.kindText)}</span><span class="grow"></span>
-          <button type="button" class="btn small" id="dPing">Ping it now</button><button type="button" class="btn small" id="dDrill">What if it fails?</button><a class="btn small" href="${esc(NET.url.mapDev(name))}">Show in 3D</a></div>
+          <button type="button" class="btn small" id="dPing">Ping it now</button><button type="button" class="btn small" id="dDrill">What if it fails?</button><a class="btn small" id="dTest" href="/3d/?view=sim">Test a connection</a><a class="btn small" href="${esc(NET.url.mapDev(name))}">Show in 3D</a></div>
         <p id="dPingOut" role="status" hidden></p><div id="dWhy"></div>
         <div class="card fpc"><div id="dFace"></div><div class="fpfoot">${FP_LEGEND}<span class="muted" id="dHint"></span></div><div id="dPort"></div></div><div id="dTabs"></div><div id="dBody"></div></div>`;
       $("#dDrill").onclick = () => drill(name);
       $("#dPing").onclick = () => pingNow(L.ip || d.ip, $("#dPing"), $("#dPingOut"));
       if (!(L.ip || d.ip)) $("#dPing").remove();
+      if (L.ip || d.ip) $("#dTest").href = NET.url.test(L.ip || d.ip);
       DP.filter = ""; DP.ifNames = [];
     }
   }

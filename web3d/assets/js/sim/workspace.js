@@ -35,6 +35,7 @@ const PKT = (() => {
     sel: null, // selected item key
     selEv: null,
     pick: null, // first end of a PDU being drawn
+    focus: null, // the flow of the connection test: only its way is marked
     layout: {},
   };
   let net = null,
@@ -106,6 +107,7 @@ const PKT = (() => {
     paintState();
     renderPdus();
     WIN.refresh();
+    PROBE.again();
     if (msg) say(msg);
   }
   /* what the monitor sees down is down here too */
@@ -311,8 +313,31 @@ const PKT = (() => {
     }
   }
   const MARK = { up: "M-4 3.5 0-4 4 3.5Z", down: "M-4-3.5 0 4 4-3.5Z", blocked: "M-3.5 0A3.5 3.5 0 1 0 3.5 0 3.5 3.5 0 1 0-3.5 0Z", off: "" };
+  /* what differs here from the design: said on the drawing for as long as it does */
+  function changes() {
+    const c = SIMX.state().changes,
+      d = ST.down.size,
+      k = ST.cut.size,
+      n = (x, w) => (x ? `${x} ${w}${x > 1 ? "s" : ""}` : "");
+    const l = [n(c, "configuration change"), d ? n(d, "device") + " switched off" : "", k ? n(k, "cable") + " cut" : "", ST.patched.size ? n(ST.patched.size, "cable") + " moved" : "", ST.hostCfg.size ? n(ST.hostCfg.size, "host") + " changed" : ""].filter(Boolean);
+    const p = root.querySelector("#smChg");
+    p.hidden = !l.length;
+    p.firstChild.textContent = l.join(", ");
+  }
+  async function undoAll() {
+    for (const k of ["down", "cut", "patched", "unplugged", "hostCfg"]) ST[k].clear();
+    if (SIMX.state().changes) await SIMX.reset();
+    stale = false;
+    rebuild(true);
+    draw();
+    trail();
+    WIN.refresh();
+    PROBE.again();
+    say("Every cable, device, address and setting is back to the design.");
+  }
   function paintState() {
     if (!gC) return;
+    changes();
     for (const x of cableEl.values()) {
       const up = net.cableUp(x.c),
         pl = net.plugged(x.c);
@@ -341,7 +366,6 @@ const PKT = (() => {
       cc = ST.cut.size,
       u = [...net.edges].length;
     c.textContent = `${u} SD-WAN edges, ${dv ? dv + " device" + (dv > 1 ? "s" : "") + " down" : "all devices up"}${cc ? `, ${cc} cable${cc > 1 ? "s" : ""} cut` : ""}`;
-    root.querySelector("#smRestore").hidden = !(ST.down.size || ST.cut.size || ST.patched.size || ST.hostCfg.size);
   }
 
   /* ---- pan and zoom */
@@ -410,7 +434,7 @@ const PKT = (() => {
     }
     if (!ST.trail || !run) return;
     for (const e of run.events) {
-      if (e.t > ST.cursor || !e.cable || !ST.show.has(e.type)) continue;
+      if (e.t > ST.cursor || !e.cable || !ST.show.has(e.type) || (ST.focus && e.flow !== ST.focus)) continue;
       const x = cableEl.get(e.cable);
       if (!x) continue;
       x.g.classList.add("hot");
@@ -419,10 +443,18 @@ const PKT = (() => {
   }
   const endPt = (c, node, port) => (c.a[0] === node && (port == null || c.a[1] === port) ? items.get(c.da) : items.get(c.db));
   let anim = null;
-  function paintPdus(animate) {
+  /* a flight that is cut short still ends, or the step that waits for it would hold Play for good */
+  let landed = null;
+  function land() {
     cancelAnimationFrame(anim);
+    if (landed) landed();
+    landed = null;
+  }
+  function paintPdus(animate) {
+    land();
     gP.textContent = "";
-    const evs = run.events.filter((e) => e.t === ST.cursor && ST.show.has(e.type));
+    let evs = run.events.filter((e) => e.t === ST.cursor && ST.show.has(e.type));
+    if (!animate && evs.some((e) => e.n === ST.failEv)) evs = evs.filter((e) => e.n === ST.failEv);
     const list = [];
     const stack = new Map();
     for (const e of evs) {
@@ -435,9 +467,9 @@ const PKT = (() => {
       if (!to) continue;
       const n = stack.get(to.key) || 0;
       stack.set(to.key, n + 1);
-      const g = el("g", { class: `pd s-${e.st}${ST.selEv === e.n ? " on" : ""}`, "data-ev": e.n }, gP);
+      const g = el("g", { class: `pd s-${e.n === ST.failEv ? "drop" : e.st}${ST.selEv === e.n ? " on" : ""}`, "data-ev": e.n }, gP);
       const s = el("g", { class: "env" }, g);
-      s.innerHTML = `<rect x="-13" y="-9" width="26" height="18" rx="2.5" fill="${e.color}"/><path d="M-12-8 0 2.5 12-8"/><g class="mk">${e.st === "drop" ? `<path class="no" d="M-9-9 9 9M9-9-9 9"/>` : e.st === "accept" ? `<path class="yes" d="M4 6 9 11 18-1"/>` : e.st === "buffer" ? `<circle class="hold" cx="13" cy="8" r="5"/>` : ""}</g>`;
+      s.innerHTML = `<rect x="-13" y="-9" width="26" height="18" rx="2.5" fill="${e.color}"/><path d="M-12-8 0 2.5 12-8"/><g class="mk">${e.st === "drop" || e.n === ST.failEv ? `<path class="no" d="M-9-9 9 9M9-9-9 9"/>` : e.st === "accept" ? `<path class="yes" d="M4 6 9 11 18-1"/>` : e.st === "buffer" ? `<circle class="hold" cx="13" cy="8" r="5"/>` : ""}</g>`;
       list.push({ g, from, to, n });
     }
     const pos = (x, p) => {
@@ -464,11 +496,12 @@ const PKT = (() => {
     const dur = [1500, 950, 560, 300, 120][ST.speed];
     const t0 = performance.now();
     return new Promise((done) => {
+      landed = done;
       const step = (t) => {
         const p = Math.min(1, (t - t0) / dur);
         set(p);
         if (p < 1 && ST.on) anim = requestAnimationFrame(step);
-        else done();
+        else land();
       };
       set(0);
       anim = requestAnimationFrame(step);
@@ -476,6 +509,8 @@ const PKT = (() => {
   }
   /* one line under the canvas: what this device just decided, in the engine's own words */
   function caption(e) {
+    const w = e.n === ST.failEv && PROBE.why();
+    if (w) return void (root.querySelector("#smCap").innerHTML = `<b class="no">${h(w.title)}</b>`);
     const last = (l) => (l.length ? l[l.length - 1][1] : "");
     const key = e.st === "drop" ? e.why : e.policy && !e.policy.session ? e.policy.why : e.tunnel ? `Encapsulated into the ${e.tunnel.color} IPsec tunnel to ${nodeName(e.tunnel.to)}.` : e.decap ? `Tunnel ends here: decrypted into VPN ${e.decap.vrf}.` : e.route ? (e.out.find((x) => x[0] === 3 && /Longest/.test(x[1])) || [0, ""])[1] : last(e.in.filter((x) => x[0] > 1)) || last(e.out);
     root.querySelector("#smCap").innerHTML = `<b class="${e.st === "drop" ? "no" : ""}">${h(nodeName(e.at))}</b> <span>${h(key || "")}</span>`;
@@ -487,9 +522,11 @@ const PKT = (() => {
   /* ------------------------------------------------------------------ running */
   const lastTick = () => (run.events.length ? run.events[run.events.length - 1].t : -1);
   let busy = false;
+  let turn = 0;
   async function forward() {
     if (busy) return false;
     busy = true;
+    const me = ++turn;
     try {
       if (ST.cursor >= lastTick()) {
         periodic();
@@ -499,7 +536,7 @@ const PKT = (() => {
         while (!run.idle() && guard++ < 200 && ev.length && !ev.some((e) => ST.show.has(e.type))) ev = run.forward();
         if (!ev.length) {
           settle();
-          say(ST.pdus.length ? "Nothing is in flight. Fire a PDU from the list to send it again." : "Nothing is in flight. Pick Simple PDU, then a source and a destination.");
+          if (!ST.focus) say(ST.pdus.length ? "Nothing is in flight. Fire a PDU from the list to send it again." : "Nothing is in flight. Pick Simple PDU, then a source and a destination.");
           return false;
         }
         ST.cursor = run.t;
@@ -514,8 +551,15 @@ const PKT = (() => {
       settle();
       return true;
     } finally {
-      busy = false;
+      if (me === turn) busy = false;
     }
+  }
+  /* drop whatever is moving, so that something else can start at once */
+  function halt() {
+    stop();
+    land();
+    turn++;
+    busy = false;
   }
   function back() {
     stop();
@@ -527,19 +571,26 @@ const PKT = (() => {
     trail();
     paintPdus(false);
   }
+  let reel = 0;
   async function play() {
     if (ST.playing) return stop();
+    if (ST.focus && ST.cursor >= lastTick()) ST.cursor = ST.testFrom; // played to the end: once more
     ST.playing = true;
+    const me = ++reel;
     controls();
-    while (ST.playing && ST.on) {
+    while (me === reel && ST.playing && ST.on) {
       const more = await forward();
-      if (!more) break;
+      if (!more || (ST.stopAt != null && ST.cursor === ST.stopAt)) break;
       await new Promise((r) => setTimeout(r, [700, 420, 200, 80, 10][ST.speed]));
     }
+    if (me !== reel) return;
+    /* a test that failed ends where it failed, not on the messages that came after */
+    if (ST.focus && ST.failEv && ST.playing && ST.cursor >= lastTick() && !run.events.find((e) => e.n === ST.failEv && e.st === "drop")) goto(run.events.find((e) => e.n === ST.failEv));
     stop();
   }
   function stop() {
     ST.playing = false;
+    reel++;
     controls();
   }
   function controls() {
@@ -553,6 +604,8 @@ const PKT = (() => {
   }
   function resetRun() {
     stop();
+    ST.focus = ST.failEv = ST.stopAt = null;
+    PROBE.clear();
     run = new E.Run(net);
     if (ST.cold) net.converge();
     ST.cursor = -1;
@@ -576,6 +629,8 @@ const PKT = (() => {
   function fire(p) {
     if (!net.nodes.get(p.src)) return say("The source of this PDU is not in the network any more.");
     if (ST.mode === "sim" && run.idle() && ST.cursor < lastTick()) ST.cursor = lastTick();
+    ST.focus = ST.failEv = ST.stopAt = null;
+    PROBE.clear();
     p.flow = run.send({ src: p.src, dst: p.dst, vrf: p.vrf, app: p.app, ttl: p.ttl, tos: p.tos, size: p.size, sport: p.sport, dport: p.dport, color: p.color, seq: p.shots.length + 1, ref: p.id });
     p.shots.push(p.flow);
     p.nextAt = p.every ? run.t + p.every : null;
@@ -601,6 +656,83 @@ const PKT = (() => {
         p.flow = run.send({ src: p.src, dst: p.dst, vrf: p.vrf, app: p.app, ttl: p.ttl, tos: p.tos, size: p.size, sport: p.sport, dport: p.dport, color: p.color, seq: p.shots.length + 1, ref: p.id });
         p.shots.push(p.flow);
       }
+  }
+  /* ---- the connection test of the left panel (probe.js): worked out to the end at once, then played */
+  function test(p, show) {
+    halt();
+    if (ST.pdus.some((x) => x.flow)) {
+      run.drain();
+      run.net = net;
+    } else run = new E.Run(net);
+    for (const n of net.nodes.values()) n.sessions.clear(); // each test meets the policy, not an old session
+    ST.selEv = null;
+    ST.testFrom = lastTick();
+    const from = run.events.length;
+    const flow = run.send({ ...p, color: "#0f7c8a" });
+    run.drain();
+    ST.focus = flow.id;
+    ST.cursor = show ? ST.testFrom : lastTick();
+    gP.textContent = "";
+    trail();
+    renderEvents();
+    renderPdus();
+    if (!show) paintPdus(false);
+    return { flow, events: run.events.slice(from).filter((e) => e.flow === flow.id) };
+  }
+  function playTest(keys, bad) {
+    halt();
+    ST.failEv = bad ? bad.n : null;
+    ST.stopAt = bad && bad.st === "drop" ? bad.t : null;
+    fitKeys(keys, 46);
+    if (ST.mode === "rt") {
+      ST.cursor = lastTick();
+      renderEvents();
+      trail();
+      return paintPdus(false);
+    }
+    ST.cursor = ST.testFrom;
+    trail();
+    renderEvents();
+    return play();
+  }
+  /* the icon an event happened at: a stack is one node and two icons */
+  function itemOf(e) {
+    const c = e.cable && net.cables.get(e.cable);
+    if (c) return (endPt(c, e.at, e.inPort) || {}).key || null;
+    const o = e.outs[0] && net.cables.get(e.outs[0].cable);
+    if (o) return (endPt(o, e.at, e.outs[0].port) || {}).key || null;
+    return iconOf(e.at);
+  }
+  const iconOf = (id) => ([...items.values()].find((i) => i.node === id) || {}).key || null;
+  /* numbers on the devices of the way, everything else steps back */
+  let way = null;
+  function paintPath(w) {
+    way = w;
+    if (!svg) return;
+    svg.classList.toggle("way", !!w);
+    for (const [k, g] of itemEl) {
+      g.classList.toggle("onw", !!w && w.keys.has(k));
+      g.classList.toggle("stop", !!w && w.bad.has(k));
+      const old = g.querySelector(".wn");
+      if (old) old.remove();
+      const l = w && (w.num.get(k) || (w.bad.has(k) && ["!"]));
+      if (!l) continue;
+      const t = l.join(", "),
+        wd = 15 + t.length * 6.5;
+      const b = el("g", { class: "wn" }, g);
+      b.innerHTML = `<g class="wz"><rect x="${-wd / 2}" y="-10" width="${wd}" height="20" rx="10"/><text y="4.5">${t}</text></g>`;
+    }
+    for (const [id, x] of cableEl) x.g.classList.toggle("onw", !!w && w.cables.has(id));
+  }
+  function goto(e) {
+    if (!e) return;
+    halt();
+    ST.cursor = e.t;
+    ST.selEv = e.n;
+    renderEvents();
+    trail();
+    paintPdus(false);
+    caption(e);
   }
   const appLabel = (p) => (p.app === "PING" ? "Ping" : p.app);
   function resultText(p) {
@@ -634,6 +766,7 @@ const PKT = (() => {
     root.querySelector("#smCaptured").textContent = ST.cursor < 0 ? "no capture" : `captured to ${(ST.cursor / 1000).toFixed(3)} s`;
     const w = root.querySelector("#smEvWrap");
     if (ST.cursor >= lastTick()) w.scrollTop = w.scrollHeight;
+    PROBE.mark(ST.cursor);
   }
   const shortId = (id) => {
     const n = nodeOf(id);
@@ -651,6 +784,7 @@ const PKT = (() => {
       })
       .join("");
     root.querySelector("#smPduEmpty").hidden = ST.pdus.length > 0;
+    root.classList.toggle("no-pdu", !ST.pdus.length);
   }
   function renderScen() {
     root.querySelector("#smScen").innerHTML = ST.scens.map((s, i) => `<option value="${i}"${i === ST.scen ? " selected" : ""}>${h(s.name)}</option>`).join("");
@@ -671,7 +805,10 @@ const PKT = (() => {
     cut: "M3 17 14 4M17 17 6 4M4 17A2 2 0 1 0 4.1 17M16 17A2 2 0 1 0 16.1 17",
     power: "M10 2V10M5.5 5A7 7 0 1 0 14.5 5",
   };
+  /* the test panel waits for a click on the drawing */
+  const asking = (on) => svg.classList.toggle("asking", on);
   function setTool(t) {
+    PROBE.stopAsking();
     ST.tool = t;
     ST.pick = null;
     root.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tool === t));
@@ -680,6 +817,7 @@ const PKT = (() => {
     paintState();
   }
   function clickItem(it) {
+    if (PROBE.take(it)) return;
     const n = net.nodes.get(it.node);
     if (ST.tool === "power") {
       if (ST.live && ST.liveDown.has(it.key) && !ST.down.has(it.key)) return say(`${it.label} is down on the real network. Turn "Live state" off to test with it up.`);
@@ -883,16 +1021,15 @@ const PKT = (() => {
           <button type="button" id="smLab" class="tg">Port labels</button>
           <button type="button" id="smBk" class="tg" title="The spare positions in the port mapping, where a cable can be moved">Backup cables</button>
         </div>
-        <button type="button" id="smCheck" class="sm-b">Check connectivity</button>
-        <button type="button" id="smRestore" class="sm-b" hidden>Restore network</button>
         <button type="button" id="smClose" class="sm-b">Close</button>
       </header>
-      <nav class="sm-tools" aria-label="Tools">${Object.keys(TOOLS)
+      <aside class="sm-left" aria-label="Test a connection"><nav class="sm-tools" aria-label="Tools">${Object.keys(TOOLS)
         .map((k) => `<button type="button" data-tool="${k}" title="${TOOLS[k][1]}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${TICON[k]}"/></svg><span>${TOOLS[k][0]}</span></button>`)
-        .join("")}</nav>
+        .join("")}</nav><div id="smProbe" class="sm-scroll"></div></aside>
       <div class="sm-canvas">
         <svg id="smSvg" role="application" aria-label="Network canvas"><g id="smWorld"><g class="gs"></g><g class="gc"></g><g class="gn"></g><g class="gp"></g></g></svg>
         <div class="sm-zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div>
+        <p id="smChg" class="sm-chg" hidden><span></span><button type="button">Undo</button></p>
         <p id="smCap" class="sm-cap" aria-live="polite"></p>
       </div>
       <aside class="sm-side" aria-label="Simulation panel">
@@ -902,7 +1039,7 @@ const PKT = (() => {
         </div>
         <div class="sm-hd"><h2>Event list</h2><span id="smCaptured"></span><button type="button" id="smReset">Reset simulation</button></div>
         <div id="smEvWrap" class="sm-scroll"><table class="sm-t"><thead><tr><th>Time (s)</th><th>Last device</th><th>At device</th><th>Type</th><th></th></tr></thead><tbody id="smEv"></tbody></table>
-          <p id="smEvEmpty" class="sm-empty">No events yet. Pick Simple PDU, click a source and a destination, then press Forward.</p></div>
+          <p id="smEvEmpty" class="sm-empty">No events yet. Type a source and a destination on the left and press Check.</p></div>
         <div class="sm-filt"><span>Show</span>${TYPES.map((t) => `<label><input type="checkbox" data-type="${t}" checked /><i style="background:${TYPE_COL[t]}"></i>${t}</label>`).join("")}</div>
       </aside>
       <section class="sm-bottom" aria-label="PDU list">
@@ -918,6 +1055,8 @@ const PKT = (() => {
     [gS, gC, gN, gP] = ["gs", "gc", "gn", "gp"].map((c) => world.querySelector("." + c));
     wire();
     pointer();
+    root.querySelector("#smChg button").addEventListener("click", undoAll);
+    PROBE.mount(root.querySelector("#smProbe"));
   }
   function wire() {
     const $r = (s) => root.querySelector(s),
@@ -937,14 +1076,6 @@ const PKT = (() => {
     on("#smReset", "click", resetRun);
     on("#smSpeed", "input", (e) => (ST.speed = +e.target.value));
     on("#smClose", "click", close);
-    on("#smCheck", "click", () => WIN.check());
-    on("#smRestore", "click", () => {
-      for (const k of ["down", "cut", "patched", "unplugged", "hostCfg"]) ST[k].clear();
-      rebuild(true);
-      draw();
-      trail();
-      say("Every cable, device and address is back to the design.");
-    });
     const tog = (id, k, f) =>
       on(id, "click", () => {
         ST[k] = !ST[k];
@@ -1061,14 +1192,18 @@ const PKT = (() => {
     for (const it of items.values()) {
       const name = it.ep ? it.ep.name : it.dev.name,
         ip = epIp(it.key);
+      const n = net.nodes.get(it.node);
       if (name.toLowerCase().includes(t) || (ip && ip.includes(t))) out.push({ key: it.key, node: it.node, name, ip: ip || "", sub: sites[it.site].title });
-      {
-        const n = net.nodes.get(it.node);
-        for (const a of (n && n.kind === "host" && n.alias) || []) if (a.name.toLowerCase().includes(t) || a.ip.includes(t)) out.push({ key: it.key, node: it.node, name: a.name, ip: a.ip, sub: "virtual machine on " + name });
-      }
-      if (out.length >= max) break;
+      else if (/^[\d.]{4,}$/.test(t) && n && it.key === n.id) for (const i of n.ifs.values()) if (i.ip && i.ip.startsWith(t)) out.push({ key: it.key, node: it.node, name, ip: i.ip, sub: `${i.id}, ${sites[it.site].title}` });
+      for (const a of (n && n.kind === "host" && n.alias) || []) if (a.name.toLowerCase().includes(t) || a.ip.includes(t)) out.push({ key: it.key, node: it.node, name: a.name, ip: a.ip, sub: "virtual machine on " + name });
     }
-    return out.slice(0, max);
+    /* what was typed in full first, then what starts with it, then the rest; each in natural order */
+    const rank = (x) => ((a, b) => (a === t || b === t ? 0 : a.startsWith(t) || b.startsWith(t) ? 1 : 2))(x.name.toLowerCase(), x.ip);
+    return out
+      .map((x) => [rank(x), x])
+      .sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name, "en", { numeric: true }) || a[1].ip.localeCompare(b[1].ip, "en", { numeric: true }))
+      .slice(0, max)
+      .map((x) => x[1]);
   }
   function setRunMode(m) {
     ST.mode = m;
@@ -1086,6 +1221,7 @@ const PKT = (() => {
   }
 
   /* ------------------------------------------------------------------ open, close, outside world */
+  let opened = false;
   function open() {
     if (!root) {
       loadLayout();
@@ -1114,7 +1250,10 @@ const PKT = (() => {
     const u = new URL(location.href);
     u.searchParams.set("view", "sim");
     history.replaceState(null, "", u);
-    say("Pick Simple PDU on the left, click a source, then a destination.");
+    say("Type a source and a destination on the left, then press Check.");
+    const q = u.searchParams;
+    if (!opened && (q.get("from") || q.get("to"))) setTimeout(() => PROBE.fromUrl(q), 60);
+    opened = true;
   }
   function close() {
     stop();
@@ -1122,7 +1261,7 @@ const PKT = (() => {
     root.hidden = true;
     document.body.classList.remove("sim-open");
     const u = new URL(location.href);
-    u.searchParams.delete("view");
+    for (const k of ["view", "from", "to", "with"]) u.searchParams.delete(k);
     history.replaceState(null, "", u);
   }
   /* the console changed a configuration: the network is compiled again and the run goes on */
@@ -1137,6 +1276,7 @@ const PKT = (() => {
     rebuild(true);
     paintState();
     WIN.refresh();
+    PROBE.again();
     say("The console configuration changed: routing and tunnels were worked out again.");
   }
   function liveChanged() {
@@ -1169,7 +1309,15 @@ const PKT = (() => {
     liveChanged,
     changed,
     rebuild,
-    redraw: () => (draw(), trail()),
+    redraw: () => (draw(), trail(), paintPath(way)),
+    test,
+    playTest,
+    itemOf,
+    iconOf,
+    paintPath,
+    goto,
+    asking,
+    to3d,
     addPdu,
     fire,
     patch,

@@ -297,6 +297,7 @@ const NET = (() => {
     mapDev: (n) => `/3d/?dev=${E(n)}`,
     mapPort: (n, p) => `/3d/?dev=${E(n)}&port=${E(p)}`,
     mapHost: (k) => `/3d/?host=${E(k)}`,
+    test: (ip) => `/3d/?view=sim&from=${E(ip)}`,
   };
 
   /* ---- search ---- */

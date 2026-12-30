@@ -1940,7 +1940,8 @@ SIMX = (() => {
   }
   function bar() {
     if (!T) return;
-    const n = SIMOV ? (SIMOV.changes || []).length : STATE.n;
+    const more = localAll(),
+      n = SIMOV ? (SIMOV.changes || []).length + more : STATE.n;
     if (!n) {
       T.bar.hidden = true;
       return;
@@ -1948,11 +1949,12 @@ SIMX = (() => {
     const imp = (SIMOV && SIMOV.impact) || {};
     const c = (a) => (a || []).length;
     const pl = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
-    const nd = new Set((SIMOV ? SIMOV.changes || [] : []).map((x) => x.device)).size;
+    const nd = new Set([...(SIMOV ? SIMOV.changes || [] : []).map((x) => x.device), ...LOCAL.keys()]).size;
     T.txt.textContent =
       `${pl(n, "change")} on ${pl(nd, "device")} · ${pl(c(imp.devices_lost), "device")} cut off · ` +
       `${pl(c(imp.hosts_lost), "host")} unreachable · ${pl(c(imp.links_lost), "link")} down` +
-      (c(imp.sites_lost) ? ` · ${pl(c(imp.sites_lost), "site")} offline` : "");
+      (c(imp.sites_lost) ? ` · ${pl(c(imp.sites_lost), "site")} offline` : "") +
+      (more ? ". What a route or a VLAN change does shows in the Packet simulator" : "");
     T.bar.hidden = false;
     place();
   }
@@ -2019,6 +2021,56 @@ SIMX = (() => {
     return out;
   }
 
+  /* What the server does not know about: routes, the VLAN list, the host name, the VRF and the tag
+     of an interface. They are kept here beside the change set, or the next answer of the server,
+     which rebuilds every model, would quietly put a removed route back. */
+  const LOCAL = new Map(Object.entries(SIMSTORE.extra()));
+  const ifX = (i) => ({ vrf: i.vrf == null ? null : i.vrf, dot1q: i.dot1q == null ? null : i.dot1q });
+  function keepLocal(o) {
+    const base = build(o),
+      c = o.cfg,
+      x = {},
+      J = JSON.stringify,
+      ifs = {};
+    if (J(c.routes) !== J(base.routes)) x.routes = c.routes.map((r) => ({ ...r }));
+    if (J([...c.vlans]) !== J([...base.vlans])) x.vlans = [...c.vlans];
+    if (c.host !== base.host) x.host = c.host;
+    for (const [k, i] of c.ifs) {
+      const b = base.ifs.get(k);
+      if (J(ifX(i)) !== J(b ? ifX(b) : ifX({}))) ifs[k] = ifX(i);
+    }
+    if (Object.keys(ifs).length) x.ifs = ifs;
+    if (Object.keys(x).length) LOCAL.set(o.name, x);
+    else LOCAL.delete(o.name);
+    SIMSTORE.putExtra(Object.fromEntries(LOCAL));
+  }
+  function applyLocal(o) {
+    const x = LOCAL.get(o.name);
+    if (!x) return;
+    if (x.routes) o.cfg.routes = x.routes.map((r) => ({ ...r }));
+    if (x.vlans) o.cfg.vlans = new Map(x.vlans);
+    if (x.host) o.cfg.host = x.host;
+    for (const k in x.ifs || {}) {
+      const i = o.cfg.ifs.get(k);
+      if (i) Object.assign(i, x.ifs[k]);
+    }
+    o.cfg.dirty = true;
+  }
+  /* a removed or an added route is one change, and so is a VLAN */
+  function localCount(name) {
+    const x = LOCAL.get(name),
+      o = devs[name];
+    if (!x || !o) return 0;
+    const b = build(o),
+      diff = (p, q) => {
+        const P = new Set(p.map((r) => JSON.stringify(r))),
+          Q = new Set(q.map((r) => JSON.stringify(r)));
+        return [...P].filter((r) => !Q.has(r)).length + [...Q].filter((r) => !P.has(r)).length;
+      };
+    return (x.routes ? diff(x.routes, b.routes) : 0) + (x.vlans ? diff(x.vlans, [...b.vlans]) : 0) + (x.host ? 1 : 0) + Object.keys(x.ifs || {}).length;
+  }
+  const localAll = () => [...LOCAL.keys()].reduce((n, k) => n + localCount(k), 0);
+
   /* one device's share of the change set, replacing what it had: the value each op replaces is
      carried over so the report can still say what the last command alone did */
   function setDeviceRows(device, ifaces) {
@@ -2058,6 +2110,7 @@ SIMX = (() => {
       return;
     }
     setDeviceRows(o.name, ifaces);
+    keepLocal(o);
     if (seq !== pushSeq) return;
     const p = await evaluate();
     if (!p || seq !== pushSeq) return;
@@ -2114,7 +2167,11 @@ SIMX = (() => {
         i.shut = s.admin === "down";
         const ch = (op) => did.has(o.name + "|" + k + "|" + op);
         if (s.mode && ch("mode")) i.mode = s.mode;
-        if (s.vlan != null && (ch("vlan") || (ch("mode") && s.mode === "access"))) i.vlan = s.vlan;
+        if (s.vlan != null && (ch("vlan") || (ch("mode") && s.mode === "access"))) {
+          i.vlan = s.vlan;
+          // IOS creates the VLAN of an access port that names one it does not have
+          if (!o.cfg.vlans.has(+s.vlan)) o.cfg.vlans.set(+s.vlan, vname(+s.vlan));
+        }
         if (ch("allowed") || (ch("mode") && s.mode === "trunk")) i.allowed = s.allowed ? new Set(s.allowed) : "all";
         if (s.ip !== undefined) {
           const bits = String(s.ip || "").split("/");
@@ -2124,21 +2181,23 @@ SIMX = (() => {
         if (s.desc !== undefined) i.desc = s.desc;
       }
       o.cfg.dirty = Object.keys(ov).length > 0;
+      applyLocal(o);
       const s2 = o.cfg.sess;
       if (s2 && s2.ifk && !o.cfg.ifs.has(s2.ifk)) s2.ifk = null;
     }
-    STATE.n = (p.changes || []).length;
-    STATE.devs = new Set((p.changes || []).map((c) => c.device));
+    STATE.n = (p.changes || []).length + localAll();
+    STATE.devs = new Set([...(p.changes || []).map((c) => c.device), ...LOCAL.keys()]);
   }
 
   /* a tab that arrives from another view still holds its change set; a fresh tab holds none */
   async function loadSim() {
-    if (!ROWS.length) return;
+    if (!ROWS.length && !LOCAL.size) return;
     await evaluate();
   }
 
   async function reset() {
     ROWS = [];
+    LOCAL.clear();
     SIMSTORE.clear();
     const wasView = SIMVIEW;
     SIMVIEW = false;
@@ -2149,7 +2208,9 @@ SIMX = (() => {
 
   async function revertDevice(name) {
     ROWS = ROWS.filter((r) => r.device !== name);
+    LOCAL.delete(name);
     SIMSTORE.put(ROWS);
+    SIMSTORE.putExtra(Object.fromEntries(LOCAL));
     await evaluate();
     note(`(sim) ${name} is back to the live configuration.`);
   }
@@ -2158,7 +2219,7 @@ SIMX = (() => {
      answers with the page, and nothing is left behind on either side */
   async function printReport() {
     if (!ROWS.length) {
-      note("(sim) There is no change set to report.");
+      note(LOCAL.size ? "(sim) The report covers interface settings, and none was changed. Routes and VLANs are not in it." : "(sim) There is no change set to report.");
       return;
     }
     try {
@@ -2866,6 +2927,19 @@ SIMX = (() => {
     renderImpact,
     printReport,
     revertDevice,
+    /* one interface of a device as show running-config prints it, or null */
+    ifText: (d, key) => {
+      const o = own(d),
+        i = canCli(o) && o.cfg.ifs.get(key),
+        prev = CUR;
+      if (!i) return null;
+      CUR = o;
+      try {
+        return ifLines(i);
+      } finally {
+        CUR = prev;
+      }
+    },
     rows: () => ROWS.slice(),
     simView: () => SIMVIEW,
     overlay: () => SIMOV,

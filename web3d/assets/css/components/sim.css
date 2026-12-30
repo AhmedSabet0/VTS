@@ -7,8 +7,8 @@
   inset: 0 0 0 var(--nav-w);
   z-index: 40;
   display: grid;
-  grid-template: auto minmax(0, 1fr) clamp(150px, 25vh, 250px) / 92px minmax(0, 1fr) minmax(300px, 432px);
-  grid-template-areas: "top top top" "tools canvas side" "bottom bottom side";
+  grid-template: auto minmax(0, 1fr) clamp(150px, 25vh, 250px) / clamp(296px, 24vw, 372px) minmax(0, 1fr) clamp(290px, 23vw, 432px);
+  grid-template-areas: "top top top" "left canvas side" "left bottom side";
   gap: 1px;
   background: var(--rule);
   color: var(--ink-n);
@@ -152,20 +152,36 @@
   margin-left: auto;
 }
 
-/* tools */
-.sm-tools {
-  grid-area: tools;
+/* an empty PDU list is one line, not a quarter of the page */
+#sim.no-pdu {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#sim.no-pdu .sm-bottom .sm-t {
+  display: none;
+}
+
+/* left: the tools, then the connection test (probe.js) */
+.sm-left {
+  grid-area: left;
   display: flex;
   flex-direction: column;
-  padding: 6px;
-  gap: 4px;
-  overflow: auto;
+  min-height: 0;
+}
+.sm-tools {
+  display: flex;
+  flex: none;
+  padding: 5px 6px;
+  gap: 2px;
+  border-bottom: 1px solid var(--rule);
 }
 #sim .sm-tools button {
   display: grid;
+  flex: 1 1 0;
+  min-width: 0;
   justify-items: center;
+  align-content: start;
   gap: 3px;
-  padding: 8px 2px 6px;
+  padding: 6px 1px 5px;
   font-size: 11.5px;
   line-height: 1.15;
   border-color: transparent;
@@ -218,6 +234,23 @@
 .sm-zoom button + button {
   border-left: 0 !important;
 }
+.sm-chg {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 150px);
+  margin: 0;
+  padding: 4px 5px 4px 12px;
+  background: #fdf0d8;
+  border-radius: var(--nt-r);
+  color: #6b4200;
+  font-weight: 500;
+}
+.sm-chg[hidden] { display: none; }
+#sim .sm-chg button { padding: 3px 10px; }
 .sm-cap {
   position: absolute;
   left: 10px;
@@ -353,6 +386,13 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  container-type: inline-size;
+}
+/* a narrow panel: the way is on the left already, so the list keeps where, what and the outcome */
+@container (max-width: 390px) {
+  #sim .sm-side th:nth-child(2), #smEv td:nth-child(2) { display: none; }
+  .sm-ctl label { flex: 1 1 0; min-width: 0; font-size: 0; gap: 0; }
+  .sm-ctl label input { width: 100%; min-width: 0; }
 }
 .sm-ctl {
   display: flex;
@@ -501,11 +541,11 @@
   background: var(--paper);
   border: 1px solid var(--rule);
   box-shadow: 0 10px 34px rgba(19, 41, 61, 0.22);
-  left: calc(var(--nav-w) + 112px);
+  left: calc(var(--nav-w) + clamp(296px, 24vw, 372px) + 14px);
   top: 74px;
   border-radius: var(--nt-r2);
 }
-.w-dev { left: auto; right: 450px; width: min(560px, calc(100vw - 24px)); }
+.w-dev { left: auto; right: calc(clamp(290px, 23vw, 432px) + 14px); width: min(560px, calc(100vw - 24px)); }
 .w-cpdu { width: min(430px, calc(100vw - 24px)); }
 .w-check { width: min(900px, calc(100vw - 24px)); }
 .sm-win > header {
@@ -568,17 +608,118 @@
 #sim .mx .no { background: var(--no); font-weight: 700; }
 .mx .same { background: var(--rule-2); }
 
+/* ---- the connection test */
+#smProbe { padding: 10px 12px 18px; }
+#smProbe h2 { margin: 0 0 6px; font-size: 15.5px; }
+#pbForm { position: relative; }
+.pb-f { margin-bottom: 4px; }
+.pb-f label { display: block; margin-bottom: 3px; font-weight: 600; font-size: 12.5px; }
+.pb-in { position: relative; display: flex; gap: 5px; }
+.pb-in input { flex: 1; font: 13.5px var(--f-mono) !important; height: 34px; box-sizing: border-box; }
+.pb-in input::placeholder { font-family: var(--f-body); }
+#sim .pb-in > button, #sim #pbSwap { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; }
+.pb-in svg, #pbSwap svg { width: 18px; height: 18px; fill: none; stroke: var(--mag); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#sim .pb-in > button[aria-pressed="true"] svg { stroke: #fff; }
+.pb-w { min-height: 17px; margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+#sim #pbSwap { position: absolute; right: 39px; top: 68px; width: 30px; height: 25px; border-color: transparent; }
+.pb-l { position: absolute; inset: 100% 0 auto; z-index: 30; margin-top: 2px; max-height: 300px; overflow: auto; background: #fff; border: 1px solid var(--rule); border-radius: var(--nt-r); box-shadow: 0 10px 30px rgba(19, 41, 61, 0.2); }
+#sim .pb-l button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; width: 100%; padding: 6px 9px; text-align: left; border: 0; border-bottom: 1px solid var(--rule-2); border-radius: 0; }
+#sim .pb-l button.on, #sim .pb-l button:hover { background: var(--mag-t); }
+.pb-l b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.pb-l code { font: 12px var(--f-mono); }
+.pb-l span { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.pb-r { display: flex; gap: 5px; margin-top: 9px; }
+.pb-r select { flex: 1 1 0; }
+.pb-r input { width: 64px; }
+.pb-r select, .pb-r input, #sim .pb-r .go { height: 36px; box-sizing: border-box; }
+#sim .pb-r .go { padding: 0 24px; font-weight: 600; font-size: 14px; }
+#sim #pbAll { margin-top: 9px; font-size: 12.5px; }
+.pb-e { margin: 9px 0 0; color: var(--no); font-weight: 500; }
+#sim .lk { padding: 0; border: 0; background: none; color: var(--mag); text-decoration: underline; text-align: left; }
+#pbRes { margin-top: 14px; }
+
+.pb-v { padding: 11px 13px 12px; border-radius: var(--nt-r); background: #e3f4eb; color: #0c5638; }
+.pb-v.no { background: #fbe6e7; color: #7e161b; }
+.pb-v > b { display: block; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.pb-v p { margin: 5px 0 0; overflow-wrap: anywhere; }
+.pb-v .li { position: relative; margin-top: 3px; padding-left: 13px; }
+.pb-v .li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 3px; background: currentColor; }
+.pb-n { margin-top: 12px; padding: 10px 13px 11px; border-radius: var(--nt-r); background: #fdf0d8; color: #6b4200; }
+.pb-n > summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
+.pb-n p { margin: 3px 0 0; }
+.pb-a { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px !important; }
+.pb-a:empty { display: none; }
+#sim .pb-c button + button { margin-left: 5px; }
+#sim .pb-a button, #sim .pb-t button, #sim .pb-c button, #sim .hd2 button { padding: 3px 9px; font-size: 12.5px; color: var(--ink-n); }
+.pb-c { margin-top: 8px; }
+.pb-c summary { cursor: pointer; font-weight: 500; }
+.pb-c pre, .hd2 pre { margin: 6px 0; padding: 8px 10px; overflow: auto; max-height: 230px; background: #fff; border: 1px solid var(--rule); border-radius: 4px; color: var(--ink-n); font: 12px/1.5 var(--f-mono); }
+
+.pb-s { margin-top: 12px; }
+#sim .pb-s .lg { display: flex; justify-content: space-between; align-items: baseline; width: 100%; padding: 6px 2px; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none; font-weight: 600; font-size: 13.5px; }
+.lg span { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.lg::before { content: ""; align-self: center; margin-right: 7px; border: 4px solid transparent; border-right: 0; border-left: 5px solid var(--mag); }
+.lg span { margin-left: auto; }
+.lg[aria-expanded="true"]::before { transform: rotate(90deg); }
+.pb-h { margin: 0; padding: 0; list-style: none; }
+.pb-h li { position: relative; }
+/* the line that joins the devices; purple while the packet is inside a tunnel */
+.pb-h li::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; width: 2px; background: #a9cbe2; }
+.pb-h li:first-child::before { top: 16px; }
+.pb-h li:last-child::before { bottom: calc(100% - 16px); }
+.pb-h li.tun::before { width: 6px; left: 12px; background: #c9b6ea; }
+#sim .hp { position: relative; display: flex; gap: 9px; width: 100%; padding: 6px 4px 6px 2px; border: 0; background: none; text-align: left; }
+#sim .hp:hover { background: var(--ink-3); }
+.hp .no { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-top: 0; border-radius: 12px; background: #5c7484; color: #fff; font: 600 12px var(--f-body); }
+#sim .hp .no { color: #fff; }
+.hp .k-router { background: #006eb8; } .hp .k-switch { background: #46586a; } .hp .k-fw { background: #b26a00; } /* amber: red is for the device that stops it */
+.hp span { min-width: 0; }
+.hp b { font-weight: 600; overflow-wrap: anywhere; }
+.hp small { display: block; color: var(--muted); font-size: 12px; }
+.hp em { display: block; font-style: normal; font-size: 12.5px; }
+.pb-h .wait { opacity: 0.45; }
+.pb-h .now .hp { background: var(--mag-t); }
+.pb-h .bad .no { background: var(--no); box-shadow: 0 0 0 3px #f3c1c4; }
+.pb-h .bad b, .pb-h .bad em { color: var(--no); }
+.hd2 { position: relative; margin: 0 0 8px 35px; font-size: 12.5px; }
+.hd2 h4 { margin: 8px 0 3px; font-size: 12.5px; }
+.hd2 ul { margin: 0; padding-left: 17px; }
+.hd2 li::before { display: none; }
+.hd2 li { margin: 3px 0; overflow-wrap: anywhere; }
+.hd2 p { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 0; }
+.pb-t { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }
+.pb-m { margin: 9px 0 0; color: var(--muted); font-size: 12.5px; }
+
+/* the way on the drawing: numbered, with the rest stepped back */
+#smSvg.asking { cursor: crosshair; }
+#smSvg.asking .nd:hover .sel { stroke: var(--mag); stroke-width: 3; }
+.way .cb:not(.onw), .way .nd:not(.onw) { opacity: 0.22; }
+.way .cb.onw .ln { stroke-width: 5; }
+.z0.way .cb.onw .ln { stroke-width: 9; }
+.way .cb.onw:not(.hot) .ln { stroke: #8fc3ca; }
+.wn { pointer-events: none; }
+.wn .wz { transform: translate(0, -30px) scale(var(--ek, 1)); }
+.wn rect { fill: #0b5f6b; stroke: #fff; stroke-width: 1.5; }
+.nd .wn text, .nd.host .wn text { display: block; font: 700 12px var(--f-body); fill: #fff; stroke: none; }
+.nd.stop .wn rect { fill: var(--no); }
+.nd.stop .sel { stroke: var(--no); stroke-width: 4; }
+
 /* the terminal of a device sits over the workspace */
 body.sim-open #term { z-index: 70; }
-body.sim-open #simbar { z-index: 65; }
+body.sim-open #simbar { display: none; } /* the drawing says it itself: .sm-chg */
 
 @media (max-width: 900px) {
-  #sim {
-    grid-template: auto auto minmax(260px, 1fr) minmax(150px, 30vh) minmax(120px, 22vh) / minmax(0, 1fr);
-    grid-template-areas: "top" "tools" "canvas" "side" "bottom";
-  }
-  .sm-tools { flex-direction: row; min-height: 68px; }
-  #sim .sm-tools button { flex: 1 0 66px; }
+  /* one column that scrolls: the test, the drawing, then the events */
+  #sim:not([hidden]) { display: flex; flex-direction: column; overflow-y: auto; }
+  #sim > * { flex: none; }
+  .sm-left { min-height: auto; }
+  .sm-canvas { height: 56vh; }
+  .sm-side { container-type: normal; }
+  #sim .sm-scroll { overflow: visible; flex: none; }
+  #smEvWrap { max-height: 40vh; overflow: auto !important; }
+  #sim.no-pdu .sm-bottom { display: none; }
+  .sm-tog { flex-wrap: wrap; }
+  .sm-tools button { white-space: nowrap; }
   #sim { inset: 0 0 56px 0; }
   .sm-win { inset: auto 12px 12px !important; width: auto; max-height: 62vh; }
 }

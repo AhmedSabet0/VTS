@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.7.0, 2026-12-30
+- **Test a connection, at the left of the Packet simulator.** Type a source and a destination, as an address or a name, or pick them on the drawing. Ping, a known service, or any TCP or UDP port. The answer says whether they reach each other, then every device on the way, there and back: the ports, the VLAN, the route, the tunnel. A step opens on the configuration the device used for that packet.
+- **When it does not get through, it names the device and the reason**: no route (and whether the SD-WAN tunnel behind it is down, on MPLS and on Private1, and why), a firewall rule or the deny at its end, a VLAN missing on a trunk or a port in the wrong VLAN, a cable cut, a port shut, a device down, an address nobody has, a host without a gateway, a closed port, or an answer that is lost on its way back. It gives the commands to check on the real device, and the lines that would fix it where they are known, with a button to try them in the simulated network.
+- The way is numbered on the drawing and the rest steps back; the device at fault is red. The answer follows by itself when a cable, a device or a setting changes.
+- A firewall on the way is always named as not known until rules are added, because the FortiGate policy is not in the design files.
+- An address that more than one device has is called out. The configurations have three: Loopback0 100.126.0.1, .2 and .4.
+- `/3d/?view=sim&from=IP&to=IP&with=HTTPS` (or `TCP:8080`) opens a test. The pages of hosts and devices have a button for it.
+- Fixed: **a route, a VLAN or a host name changed in the simulated CLI came back by itself** a moment later, when the server answered with the state of the interfaces.
+- Fixed: Play stopped for good when Back or an event was pressed while a packet was moving.
+- The note on what differs from the design, with its Undo, is on the drawing now, in place of the yellow bar and Restore network. Check connectivity is "Check every site to every other site", under the form.
+- New files: `web3d/assets/js/sim/probe.js`, `tests/test_connection_ui.py`. No change to the server or the database.
+
 ## 4.6.0, 2026-12-29
 - **One search for everything, on every page (Ctrl K or /).** Sites, devices, hosts, addresses, subnets, ports ("SW03 1/0/7", "GigabitEthernet1/0/7"), cables by label or KNC number, VLANs, and tasks such as "free port". Every result has its live state. An address nobody has shows the VLAN and the site it falls in. On the 3D page a result is shown in place: a cable is lit from end to end.
 - **A page for each thing, and every name is a link to it**: Sites, Devices, Hosts, Cables, VLANs, and one page for each site, device, host and VLAN. The page of a site shows its devices as they stand in the rack.
